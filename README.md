@@ -10,6 +10,7 @@
 - `week2_tool_dispatch.py`：Week 2 工具分派。第一次呼叫帶 `tools` 取得 `tool_calls`，程式執行 `http_get` 後以 `role: "tool"` 回填，第二次呼叫不帶 `tools` 取得最終回答。
 - `week2_tool_use_log.md`：執行 `week2_tool_dispatch.py` 成功後自動產生的 tool-use 對話紀錄（實測後才會出現）。
 - `week3_agent_loop.py`：Week 3 執行迴圈。每一輪帶 `tools` 呼叫模型，有 `tool_calls` 就執行工具並回填，沒有就停止；最多 `MAX_STEPS` 輪。
+- `week4_multi_tools.py`：Week 4 多工具與錯誤回填。`http_get` 與 `read_file` 註冊在 `TOOLS`；`dispatch` 不拋例外，成功與失敗都以同一種格式回填給模型。
 - `requirements.txt`：執行需要的 Python 套件。
 - `.gitignore`：排除金鑰設定、虛擬環境及 Python 暫存檔。
 
@@ -95,3 +96,28 @@ python week3_agent_loop.py
 ### Week 3 驗證狀態
 
 多步執行 log 需要實際呼叫 NVIDIA API 才能產生，目前尚未附上。
+
+## Week 4：多工具與錯誤回填
+
+Week 3 的 `dispatch` 遇到錯誤會拋出例外，程式直接結束，模型收不到任何資訊。`week4_multi_tools.py` 改成把失敗寫成資料回填給模型，讓模型在下一輪決定換工具或修正參數。
+
+- **工具註冊表**：`TOOLS` 記錄每個工具的 `schema` 與 `handler`；送給模型的 `tools` 和必填欄位都從這張表讀取。
+- **統一結果格式**：成功回傳 `{"ok": true, "tool": ..., "result": ...}`，失敗回傳 `{"ok": false, "tool": ..., "error": {"type": ..., "message": ...}}`。
+- **`MAX_STEPS = 6`**：比 Week 3 多留一步給失敗後重試。
+
+| 情況 | `ok` | `error.type` |
+|---|---|---|
+| 呼叫不存在的工具 | `false` | `unknown_tool`（附 `available`） |
+| `arguments` 不是合法 JSON | `false` | `bad_arguments_json`（附 `received`） |
+| 少了必填欄位 | `false` | `missing_argument`（附 `expected`） |
+| 檔案不存在 | `false` | `file_not_found` |
+| 連線後對方不回應 | `false` | `timeout` |
+| 對方回 404 | `true` | 無；`status_code` 為 404 |
+
+```zsh
+python week4_multi_tools.py
+```
+
+### Week 4 驗證狀態
+
+已依講義第 5 節，在本機以 HTTP 伺服器與不回應的連線直接呼叫 `dispatch`，上表各種情況的 `ok` 與 `error.type` 均與講義相符。與 NVIDIA 模型實際執行的成功、失敗 log 需要 API Key，目前尚未附上。
