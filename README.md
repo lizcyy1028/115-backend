@@ -9,6 +9,7 @@
 - `week1_single_call.py`：以 Python 呼叫 NVIDIA 的 OpenAI 相容 Chat Completions API，印出 HTTP 狀態碼、模型回覆及 token 用量。
 - `week2_tool_dispatch.py`：Week 2 工具分派。第一次呼叫帶 `tools` 取得 `tool_calls`，程式執行 `http_get` 後以 `role: "tool"` 回填，第二次呼叫不帶 `tools` 取得最終回答。
 - `week2_tool_use_log.md`：執行 `week2_tool_dispatch.py` 成功後自動產生的 tool-use 對話紀錄（實測後才會出現）。
+- `week3_agent_loop.py`：Week 3 執行迴圈。每一輪帶 `tools` 呼叫模型，有 `tool_calls` 就執行工具並回填，沒有就停止；最多 `MAX_STEPS` 輪。
 - `requirements.txt`：執行需要的 Python 套件。
 - `.gitignore`：排除金鑰設定、虛擬環境及 Python 暫存檔。
 
@@ -69,3 +70,28 @@ python week2_tool_dispatch.py
 ### Week 2 驗證狀態
 
 `week2_tool_dispatch.py` 已完成，並以本機模擬回應測試過成功、第二次呼叫失敗、401 三種情況。NVIDIA 帳戶仍在等待驗證，尚無法建立 API Key，因此尚未進行真實 API 呼叫，`week2_tool_use_log.md` 待實測後補上。模擬結果不作為對話紀錄繳交。
+
+## Week 3：執行迴圈與對話狀態
+
+Chat Completions API 不保存對話狀態，`messages` 由程式自己維護。`week3_agent_loop.py` 把 Week 2 的兩段呼叫改寫成迴圈：
+
+1. 每一輪都帶 `tools` 呼叫模型。
+2. 回應有 `tool_calls`：先原樣 append assistant 訊息，再 append 每一筆 `role: "tool"` 結果（`tool_call_id` 對應同一輪的 id），然後進入下一輪。
+3. 回應沒有 `tool_calls`：印出最終回覆並停止。
+4. 到達 `MAX_STEPS = 5` 仍未結束時，由程式強制停止。
+
+```zsh
+python week3_agent_loop.py
+```
+
+測試任務要求模型依序抓取 https://example.com 與 https://example.org，預期至少兩行 `tool_call`、一行 `final`。
+
+| log | 意義 |
+|---|---|
+| `step N tool_call  http_get  messages A -> B` | 第 N 輪模型要求工具；`messages` 從 A 筆增加到 B 筆 |
+| `step N final  messages A  stop: no tool_calls` | 第 N 輪沒有 `tool_calls`，任務完成而停止 |
+| `max_steps N reached  messages A` | 到達程式設定的上限而停止，任務未完成 |
+
+### Week 3 驗證狀態
+
+多步執行 log 需要實際呼叫 NVIDIA API 才能產生，目前尚未附上。
