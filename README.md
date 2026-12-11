@@ -11,6 +11,8 @@
 - `week2_tool_use_log.md`：執行 `week2_tool_dispatch.py` 成功後自動產生的 tool-use 對話紀錄（實測後才會出現）。
 - `week3_agent_loop.py`：Week 3 執行迴圈。每一輪帶 `tools` 呼叫模型，有 `tool_calls` 就執行工具並回填，沒有就停止；最多 `MAX_STEPS` 輪。
 - `week4_multi_tools.py`：Week 4 多工具與錯誤回填。`http_get` 與 `read_file` 註冊在 `TOOLS`；`dispatch` 不拋例外，成功與失敗都以同一種格式回填給模型。
+- `week4_make_log.py`：產生 Week 4 成功／失敗 log 的程式；會自行啟動本機測試目標，不修改 `week4_multi_tools.py`。
+- `week4_log.md`：Week 4 成功／失敗 log。
 - `requirements.txt`：執行需要的 Python 套件。
 - `.gitignore`：排除金鑰設定、虛擬環境及 Python 暫存檔。
 
@@ -120,4 +122,8 @@ python week4_multi_tools.py
 
 ### Week 4 驗證狀態
 
-已依講義第 5 節，在本機以 HTTP 伺服器與不回應的連線直接呼叫 `dispatch`，上表各種情況的 `ok` 與 `error.type` 均與講義相符。與 NVIDIA 模型實際執行的成功、失敗 log 需要 API Key，目前尚未附上。
+成功與失敗的 log 整理在 `week4_log.md`，由 `python week4_make_log.py` 產生：
+
+1. **工具層七種情況**（講義第 5 節）：在本機以 HTTP 伺服器與不回應的連線直接呼叫 `dispatch`，`ok` 與 `error.type` 均與講義相符。
+2. **迴圈中的失敗回填**（講義第 7 節）：以替身模型驗證 `read_file` 失敗後結果寫入 `messages`，下一輪改用 `http_get` 成功。
+3. **NVIDIA 模型實際執行**（講義第 8 節）：需要 API Key，尚未執行。取得後執行 `python week4_make_log.py --real`，會在同一個檔案補上失敗組（`notes.txt` 不存在）與成功組（`notes.txt` 存在）。
