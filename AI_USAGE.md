@@ -1,0 +1,365 @@
+# AI 使用紀錄
+
+依課程首頁「AI 協作與責任」與「作業」的規定，揭露本 repo 使用 AI 的方式，並提交規定的四項資料：去識別化的問題與上下文、模型提出的 diff、實際執行的測試輸出，以及接受或修改的理由。
+
+## 摘要
+
+- **工具**：
+  - Week 1（2026-11-13 至 11-20）：Codex、Gemini、Claude（見文末「Week 1」）。
+  - Week 2 到 Week 4（2026-11-27 至 12-11）：Claude Code（Anthropic 的 AI 程式助理，模型 Claude Opus 5.5），在本機終端機中操作本 repo。
+- **範圍**：Week 1 到 Week 4 的程式、log 與 README 都有 AI 協助。每一項 AI 產出都能對應到 commit、測試與 log（見第 2、3 節與「Week 1」）。
+- **程式以講義為準**：Week 3、Week 4 的程式採用講義原文，已逐字比對確認；Week 2 的擴寫附上完整 diff。
+- **秘密不交給 AI**：NVIDIA API Key、密碼與個人資料都沒有提供給 AI，也沒有進入 repo 或 log。
+- **主動揭露**：AI 一開始在 Week 2 的 commit 訊息加了共同作者標記，我當時要求移除，並以強制推送覆蓋。之後了解課程規定，改為用本檔案集中、完整地揭露 AI 的使用方式。
+
+## 對照課程的「AI 協作四件事」
+
+| 課程要求 | 我的做法 |
+|---|---|
+| **先看，再問** | 提供講義網址、repo 與老師的課堂指示，讓 AI 先讀講義的驗收要求，再動手實作 |
+| **資料只給必要的** | 沒有把 API Key 或個人資料交給 AI。AI 對 NVIDIA 只送過一次不帶金鑰的請求，用來確認 401 |
+| **模型提案，Server 決定** | 由我決定採用方式：Week 3、4 要求與講義原文一致；改用本機模型前先取得老師同意；log 必須標明實際使用的模型 |
+| **測試才算證據** | 每一週都留下可重現的執行紀錄；模擬測試與真實模型的結果分開標示，不把模擬結果當成實際紀錄 |
+
+## 1. 問題與上下文（去識別化）
+
+提供給 AI 的上下文：課程講義網址（agent-runtime 單元）、我的 GitHub repo、本機的作業資料夾，以及老師在課堂上的指示（由我轉述）。
+
+| 日期 | 我向 AI 提出的問題或要求 |
+|---|---|
+| 11/27 | 檢查 Week 1 是否完整；閱讀 Week 2，列出驗收要求，並準備實作 |
+| 11/27 | NVIDIA 帳戶尚待驗證、無法建立 API Key，詢問 Week 2 是否一定需要 key |
+| 11/27 | 依講義要求把 Week 2 繳交到 GitHub，並設為公開 |
+| 11/27 | 要求 commit 中不要提到使用的 AI 工具（後已改為本檔案揭露，見摘要） |
+| 11/27 | 詢問 Week 2 的程式是怎麼寫出來的、是否照教材，並要求從 Week 1 開始講解 |
+| 12/11 | 依講義要求把 Week 3 放進 repo；逐項檢查是否達到驗收要求 |
+| 12/11 | 完成 Week 4，並顯示執行畫面，讓我看實作過程 |
+| 12/11 | 依老師要求，把 Week 4 的成功、失敗 log 寫成一個檔案 |
+| 12/11 | 詢問沒有 NVIDIA key 的替代方案；老師同意後，改用本機 Ollama 模型產生 Week 2 到 Week 4 的 log |
+
+## 2. 模型提出的 diff
+
+每個 commit 就是一份完整的 diff，可用 `git show <commit>` 查看。
+
+| 檔案 | 來源 | commit |
+|---|---|---|
+| `week2_tool_dispatch.py` | AI 以講義 Week 2 第 5 節範例為基礎擴寫（diff 見下方） | `0e45b51` |
+| `week3_agent_loop.py` | 講義 Week 3 第 6 節程式原文；AI 只在檔頭加 6 行出處說明（CC BY 4.0 要求標示） | `9d6c0ba` |
+| `week4_multi_tools.py` | 講義 Week 4 第 6 節程式原文；AI 只在檔頭加 6 行出處說明 | `413115f` |
+| `week4_make_log.py` | AI 撰寫：啟動本機測試目標，依講義第 5、7、8 節產生 `week4_log.md` | `f94a1d6`、`f373d5c` |
+| `run_with_ollama.py` | AI 撰寫：執行期間把 Week 2、3 的 `API_URL`、`MODEL` 換成本機 Ollama，不修改課程程式 | `f373d5c` |
+| `README.md` 的 Week 2 到 Week 4 段落、`.gitignore` 一行 | AI 撰寫 | 同上 |
+| `week2_tool_use_log.md`、`week3_log.md`、`week4_log.md` | 程式實際執行產生；`week3_log.md` 的重跑說明由 AI 補充 | `f373d5c` |
+
+<details>
+<summary><code>week2_tool_dispatch.py</code> 相對於講義範例的 diff</summary>
+
+主要差異：沒有金鑰時不送出請求；印出 `finish_reason`；以 `RuntimeError` 處理非 2xx 與非 JSON 回應；自動把四個步驟寫入 `week2_tool_use_log.md`。
+
+````diff
+--- 講義 Week 2 第 5 節範例
++++ week2_tool_dispatch.py
+@@ -1,10 +1,33 @@
++"""Week 2：工具描述與分派——模型提出，程式執行。
++
++依據 Fuyuan Cheng (@gloomcheng) 的「從模型 API 到執行迴圈：六週實作」。
++https://gloomcheng.github.io/115-backend/agent-runtime/ （CC BY 4.0）
++
++一次工具呼叫 = 兩筆 API 交易：
++  1. 第一次呼叫帶 tools，模型回傳 tool_calls（只是建議，還沒執行）。
++  2. 程式依 name 與 arguments 實際執行 http_get。
++  3. 結果以 role: "tool" 回填，tool_call_id 必須等於第一次回應的 id。
++  4. 第二次呼叫不帶 tools，模型只能根據 tool result 回答。
++
++執行後會把重點紀錄寫入 week2_tool_use_log.md（不含 Authorization Header）。
++"""
++
+ import json
+ import os
++import sys
++from datetime import datetime
++from pathlib import Path
+ 
+-import requests
++try:
++    import requests
++except ImportError:
++    sys.exit("請先執行：python -m pip install -r requirements.txt")
+ 
+ API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+-MODEL = "minimaxai/minimax-m3.1-flash"
++MODEL = os.environ.get("NVIDIA_MODEL", "minimaxai/minimax-m3.1-flash")
++LOG_PATH = Path(__file__).resolve().parent / "week2_tool_use_log.md"
++FAILED_LOG_PATH = Path(__file__).resolve().parent / "week2_tool_use_log_failed.md"
++USER_TASK = "用 http_get 抓取 https://example.com，然後用一句話說明你看到什麼。"
+ 
+ HTTP_GET_TOOL = {
+     "type": "function",
+@@ -25,8 +48,21 @@
+ }
+ 
+ 
++def redact(text):
++    key = os.environ.get("NVIDIA_API_KEY", "").strip()
++    return text.replace(key, "***") if key else text
++
++
++def to_json(obj):
++    return json.dumps(obj, ensure_ascii=False, indent=2)
++
++
+ def call_model(messages, tools=None):
+-    api_key = os.environ["NVIDIA_API_KEY"]
++    """送出一次 Chat Completions 請求，回傳 (status_code, message, finish_reason)。"""
++    api_key = os.environ.get("NVIDIA_API_KEY", "").strip()
++    if not api_key or api_key == "YOUR_NVIDIA_API_KEY":
++        raise RuntimeError("尚未設定 NVIDIA_API_KEY；請先取得金鑰。")
++
+     payload = {
+         "model": MODEL,
+         "messages": messages,
+@@ -47,14 +83,21 @@
+         timeout=60,
+     )
+     print("status:", resp.status_code)
+-    data = resp.json()
++    try:
++        data = resp.json()
++    except ValueError:
++        raise RuntimeError(f"HTTP {resp.status_code}，回應不是 JSON：{resp.text[:200]}")
+     if not resp.ok:
+-        print("error:", data.get("error", data))
+-        raise SystemExit(1)
+-    return data["choices"][0]["message"]
++        error = json.dumps(data.get("error", data), ensure_ascii=False)
++        raise RuntimeError(f"HTTP {resp.status_code}：{error}")
+ 
++    choice = data["choices"][0]
++    print("finish_reason:", choice.get("finish_reason"))
++    return resp.status_code, choice["message"], choice.get("finish_reason")
+ 
++
+ def http_get(url):
++    """真正發出 HTTP 請求的是這個函式，不是模型。"""
+     resp = requests.get(url, timeout=10)
+     return {
+         "status_code": resp.status_code,
+@@ -65,33 +108,151 @@
+ def dispatch(name, arguments):
+     if name != "http_get":
+         raise ValueError(f"unknown tool: {name}")
+-    args = json.loads(arguments)
++    args = json.loads(arguments)  # arguments 是 JSON 字串，要先轉成 dict
+     return http_get(args["url"])
+ 
+ 
+-if __name__ == "__main__":
+-    messages = [
+-        {
+-            "role": "user",
+-            "content": "用 http_get 抓取 https://example.com，然後用一句話說明你看到什麼。",
+-        }
+-    ]
++def run(record):
++    messages = [{"role": "user", "content": USER_TASK}]
+ 
+-    first = call_model(messages, tools=[HTTP_GET_TOOL])
+-    print("tool_calls:", json.dumps(first.get("tool_calls"), ensure_ascii=False, indent=2))
++    print("\n== [1] 第一次 API 呼叫（帶 tools）==")
++    status, first, reason = call_model(messages, tools=[HTTP_GET_TOOL])
++    record["first"] = {"status": status, "finish_reason": reason, "message": first}
++    print("tool_calls:", to_json(first.get("tool_calls")))
+     if not first.get("tool_calls"):
+-        raise SystemExit("沒有拿到 tool_calls；先檢查工具描述與 user message。")
++        raise RuntimeError("沒有拿到 tool_calls；先檢查工具描述與 user message。")
+ 
+     messages.append(first)
++
++    print("\n== [2] 程式執行工具，回填 role: \"tool\" ==")
+     for call in first["tool_calls"]:
+-        print("模型建議:", call["function"]["arguments"])
+-        result = dispatch(call["function"]["name"], call["function"]["arguments"])
++        name = call["function"]["name"]
++        arguments = call["function"]["arguments"]
++        print("模型建議:", name, arguments)
++        result = dispatch(name, arguments)
+         print("程式執行:", json.dumps(result, ensure_ascii=False))
+         messages.append({
+             "role": "tool",
+             "tool_call_id": call["id"],
+             "content": json.dumps(result, ensure_ascii=False),
+         })
++        record["tools"].append({
++            "id": call["id"],
++            "name": name,
++            "arguments": arguments,
++            "result": result,
++        })
+ 
+-    final = call_model(messages)
++    print("\n== [3] 第二次 API 呼叫（不帶 tools）==")
++    record["second_request"] = [dict(m) for m in messages]
++    status, final, reason = call_model(messages)
++    record["second"] = {"status": status, "finish_reason": reason, "message": final}
++
++    print("\n== [4] 第二次 API 回應 ==")
++    if final.get("tool_calls"):
++        print("模型又提出 tool_calls：任務需要更多步驟，Week 3 會改成迴圈。")
++    if not final.get("content") and reason == "length":
++        print("content 是空的且 finish_reason 為 length：max_tokens 可能被思考過程用完。")
+     print("reply:", final.get("content"))
++
++
++def cell(value, limit=120):
++    """把值轉成可以放進 Markdown 表格的一格。"""
++    text = " ".join(str(value).split())
++    if len(text) > limit:
++        text = text[:limit] + "…"
++    return "`" + text.replace("`", "'").replace("|", "\\|") + "`"
++
++
++def write_log(record):
++    first = record.get("first")
++    second = record.get("second")
++    tools = record["tools"]
++    missing = "（未取得）"
++
++    if first and first["message"].get("tool_calls"):
++        suggested = "<br>".join(
++            f"name: {cell(c['function']['name'])}，arguments: {cell(c['function']['arguments'])}"
++            for c in first["message"]["tool_calls"]
++        )
++    else:
++        suggested = missing
++    executed = "<br>".join(
++        f"status_code: {cell(t['result']['status_code'])}，body_summary: {cell(t['result']['body_summary'])}"
++        for t in tools
++    ) or missing
++    ids = "<br>".join(
++        f"tool_call_id: {cell(t['id'])}（與第一次回應的 id 相同）" for t in tools
++    )
++    second_req = f"{ids}；請求未帶 tools" if record.get("second_request") else missing
++    reply = cell(second["message"].get("content")) if second else missing
++
++    lines = [
++        "# Week 2 tool-use 對話紀錄",
++        "",
++        f"- 執行時間：{record['started']}",
++        f"- model：`{MODEL}`",
++        f"- 結果：{'完成' if not record.get('error') else '未完成'}",
++    ]
++    if record.get("error"):
++        lines.append(f"- 錯誤：{cell(record['error'], limit=300)}")
++    lines += [
++        "- Authorization Header 不寫入本紀錄。",
++        "",
++        "## 四步驟重點",
++        "",
++        "| 步驟 | 模型建議 | 程式實際執行 |",
++        "|---|---|---|",
++        f"| 第一次 API 回應 | {suggested} | 尚未執行；只收到建議 |",
++        f"| 工具執行 | 無 | {executed} |",
++        f"| 第二次 API 請求 | 無 | {second_req} |",
++        f"| 第二次 API 回應 | 無 | choices[0].message.content: {reply} |",
++        "",
++        "## 1. 第一次 API 回應（choices[0].message）",
++        "",
++    ]
++    if first:
++        lines += [
++            f"HTTP status: {first['status']}，finish_reason: {first['finish_reason']}",
++            "",
++            "```json", to_json(first["message"]), "```",
++        ]
++    else:
++        lines.append(missing)
++    lines += ["", "## 2. 工具執行結果", ""]
++    if tools:
++        for t in tools:
++            lines += ["```json", to_json(t), "```"]
++    else:
++        lines.append(missing)
++    lines += ["", "## 3. 第二次 API 請求的 messages", ""]
++    if record.get("second_request"):
++        lines += ["```json", to_json(record["second_request"]), "```"]
++    else:
++        lines.append(missing)
++    lines += ["", "## 4. 第二次 API 回應（choices[0].message）", ""]
++    if second:
++        lines += [
++            f"HTTP status: {second['status']}，finish_reason: {second['finish_reason']}",
++            "",
++            "```json", to_json(second["message"]), "```",
++        ]
++    else:
++        lines.append(missing)
++
++    # 失敗的執行另存一份，不覆蓋已成功的紀錄。
++    path = FAILED_LOG_PATH if record.get("error") else LOG_PATH
++    path.write_text(redact("\n".join(lines) + "\n"), encoding="utf-8")
++    print(f"\n紀錄已寫入：{path}")
++
++
++if __name__ == "__main__":
++    record = {"started": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "tools": []}
++    try:
++        run(record)
++    except Exception as exc:
++        record["error"] = redact(str(exc))
++        print("error:", record["error"], file=sys.stderr)
++    if "first" in record:  # 至少收到一次 API 回應才寫紀錄
++        write_log(record)
++    sys.exit(1 if record.get("error") else 0)
+````
+
+</details>
+
+## 3. 實際執行的測試與輸出
+
+| 日期 | 測試 | 結果 | 證據 |
+|---|---|---|---|
+| 11/27 | 不帶金鑰對 NVIDIA endpoint 送 `curl` | `HTTP 401`，body 為 `Unauthorized access` | 本檔 |
+| 11/27 | Week 2 以假回應測試三種情況：成功、第二次呼叫 400、第一次呼叫 401 | 流程正確；第二次請求未帶 `tools`；`tool_call_id` 一致；紀錄中沒有金鑰 | 本機測試，未進 repo |
+| 12/11 | Week 3 以假回應測試 `MAX_STEPS=5` 與 `MAX_STEPS=1` | 輸出形狀與講義範例相同 | 本機測試，未進 repo |
+| 12/11 | Week 4 講義第 5 節：七種 `dispatch` 情況 | `ok` 與 `error.type` 均與講義相符 | `week4_log.md` 第 1 節 |
+| 12/11 | Week 4 講義第 7 節：替身模型 | 失敗結果寫入 `messages`，下一輪成功 | `week4_log.md` 第 2 節 |
+| 12/11 | Ollama `qwen2.5:7b` 的 tool calling 測試 | 回傳 `finish_reason: tool_calls` | 本機 |
+| 12/11 | Week 2 以 Ollama 實際執行 | 兩次呼叫完成，四步驟齊全 | `week2_tool_use_log.md` |
+| 12/11 | Week 3 以 Ollama 實際執行（共 5 次） | 前 4 次只有 1 行 `tool_call`；第 5 次有 2 行 `tool_call`、1 行 `final` | `week3_log.md` |
+| 12/11 | Week 4 以 Ollama 實際執行：失敗組、成功組 | 失敗組 `file_not_found`，下一輪回應提到檔案不存在；成功組 `ok True` | `week4_log.md` 第 3 節 |
+
+### 執行紀錄中的觀察
+
+- **Week 2**：第二次呼叫不帶 `tools`，模型只能根據回填的 `status_code` 與 `body_summary` 作答，回覆內容確實是在描述抓到的 HTML。
+- **Week 3**：5 次執行中有 4 次，模型在同一輪一次要求兩個 `http_get`（`messages 1 -> 4`），對應講義「一次回兩筆 tool_calls 會是 1 -> 4」的說明。這也說明迴圈的停止條件必須是「沒有 `tool_calls`」，不能預設固定幾步。
+- **Week 4**：失敗組的下一輪回應寫出「`notes.txt` 文件不存在」，證明 `file_not_found` 的回填確實傳到了模型；成功組讀到檔案後就直接收尾，沒有多呼叫工具。
+
+## 4. 接受或修改的理由
+
+- **Week 3、Week 4 採用講義原文**：老師只要求繳交 `.py`，而且我要能說明自己交出的程式，所以要求和講義一致，方便逐行對照理解。
+- **Week 2 的擴寫**：我接受 AI 加入的金鑰檢查與自動紀錄，原因是它能直接產生講義要求的四步驟對話紀錄，而且沒有設定金鑰時不會送出請求，紀錄裡也不會寫入 Authorization。
+- **`week4_make_log.py`**：老師要求成功與失敗寫成一個檔案；這支程式依講義第 5、7、8 節的方法產生 log，任何人都能用同一個指令重現。
+- **改用本機 Ollama 模型**：NVIDIA 帳戶尚待驗證，經老師同意採用替代方案；課程程式不修改，只在執行期間替換網址與模型，並在每份 log 標明實際使用的模型。
+- **修改紀錄**：目前沒有自行修改 AI 產出的程式。我正從 Week 1 開始逐週理解這些程式，並準備講義的自我檢查問題；之後的修改會補記在本檔。
+
+## Week 1
+
+Week 1 在 Codex、Gemini、Claude 三個 AI 工具的協助下完成。當時沒有逐項記錄各工具的分工，以下依 repo 與本機檔案整理。
+
+**問題與上下文**：依檔案內容推定，當時請 AI 協助的項目包括：依講義 Week 1 撰寫 `week1_single_call.py`、整理觀察紀錄與驗收筆記，以及準備學校作業頁要求的繳交內容。提供的上下文是講義網址與學校作業頁的繳交要求；當時沒有 API Key，因此沒有提供給 AI。
+
+**diff**：commit `ca1764a`（2026-11-20）是 Week 1 的完整 diff，包含 `week1_single_call.py`、`README.md`、`requirements.txt`、`.gitignore`。另有觀察紀錄、驗收筆記與輔助腳本留在本機自行練習，講義寫明不用繳交，未放進 repo。
+
+**測試與輸出**：
+
+| 測試 | 結果 |
+|---|---|
+| Python 語法檢查，以及以模擬回應檢查金鑰遮蔽、成功欄位、401、429、DNS 失敗 | 通過；README 已註明這是模擬，不是實際成功結果 |
+| 不帶 Authorization 的 `curl -v` | 當時的執行環境 DNS 解析失敗（curl exit code 6），沒有取得 HTTP status，未當成 401 證據 |
+| 實際呼叫 NVIDIA API | 未執行：NVIDIA 帳戶尚待驗證，沒有 API Key |
+
+**接受或修改的理由**：
+
+- 學校作業頁 Week 1 的繳交要求是建立 `115-backend` repo、發布 `week1_single_call.py` 並提交網址，所以先完成這些項目；沒有 API Key，因此不把模擬結果寫成實際成功。
+- 模型使用 `meta/llama-3.1-8b-instruct`：這是建立檔案時講義指定的模型。講義在 2026-11-13 改為 `minimaxai/minimax-m3.1-flash`，Week 1 的程式尚未跟著更新。
+
