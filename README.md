@@ -6,6 +6,7 @@
 
 ## 檔案
 
+- `AI_USAGE.md`：依課程規定揭露 AI 的使用方式（問題與上下文、diff、測試輸出、接受理由）。
 - `week1_single_call.py`：以 Python 呼叫 NVIDIA 的 OpenAI 相容 Chat Completions API，印出 HTTP 狀態碼、模型回覆及 token 用量。
 - `week2_tool_dispatch.py`：Week 2 工具分派。第一次呼叫帶 `tools` 取得 `tool_calls`，程式執行 `http_get` 後以 `role: "tool"` 回填，第二次呼叫不帶 `tools` 取得最終回答。
 - `week2_tool_use_log.md`：Week 2 一次完整 tool-use 對話紀錄（兩次 API 呼叫，標出四個步驟）。
