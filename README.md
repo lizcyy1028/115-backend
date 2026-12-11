@@ -8,11 +8,13 @@
 
 - `week1_single_call.py`：以 Python 呼叫 NVIDIA 的 OpenAI 相容 Chat Completions API，印出 HTTP 狀態碼、模型回覆及 token 用量。
 - `week2_tool_dispatch.py`：Week 2 工具分派。第一次呼叫帶 `tools` 取得 `tool_calls`，程式執行 `http_get` 後以 `role: "tool"` 回填，第二次呼叫不帶 `tools` 取得最終回答。
-- `week2_tool_use_log.md`：執行 `week2_tool_dispatch.py` 成功後自動產生的 tool-use 對話紀錄（實測後才會出現）。
+- `week2_tool_use_log.md`：Week 2 一次完整 tool-use 對話紀錄（兩次 API 呼叫，標出四個步驟）。
 - `week3_agent_loop.py`：Week 3 執行迴圈。每一輪帶 `tools` 呼叫模型，有 `tool_calls` 就執行工具並回填，沒有就停止；最多 `MAX_STEPS` 輪。
 - `week4_multi_tools.py`：Week 4 多工具與錯誤回填。`http_get` 與 `read_file` 註冊在 `TOOLS`；`dispatch` 不拋例外，成功與失敗都以同一種格式回填給模型。
 - `week4_make_log.py`：產生 Week 4 成功／失敗 log 的程式；會自行啟動本機測試目標，不修改 `week4_multi_tools.py`。
 - `week4_log.md`：Week 4 成功／失敗 log。
+- `week3_log.md`：Week 3 多步執行 log。
+- `run_with_ollama.py`：以本機 Ollama 模型執行 Week 2、Week 3 並寫出 log（見下方「改用本機模型」）。
 - `requirements.txt`：執行需要的 Python 套件。
 - `.gitignore`：排除金鑰設定、虛擬環境及 Python 暫存檔。
 
@@ -51,6 +53,18 @@ unset NVIDIA_API_KEY
 
 已完成 Python 語法及本機模擬回應測試。NVIDIA 帳號的 API 權限仍待開通，因此尚未完成真實 NVIDIA API 呼叫，未將模擬資料當成實際成功結果。
 
+## 改用本機模型（Week 2 起）
+
+講義指定 NVIDIA 的 `minimaxai/minimax-m3.1-flash`。NVIDIA 帳戶仍在等待驗證、無法建立 API Key，經老師同意，Week 2 到 Week 4 的執行紀錄改用本機 [Ollama](https://ollama.com) 的 `qwen2.5:7b` 產生。Ollama 提供相同格式的 OpenAI 相容 Chat Completions API（`http://localhost:11434/v1/chat/completions`），所以各週的課程程式不修改，只在執行期間替換 `API_URL` 與 `MODEL`。
+
+```zsh
+ollama pull qwen2.5:7b
+ollama serve                              # 另開一個終端機視窗
+python run_with_ollama.py week2           # → week2_tool_use_log.md
+python run_with_ollama.py week3           # → week3_log.md
+python week4_make_log.py --ollama         # → week4_log.md
+```
+
 ## Week 2：工具描述與分派
 
 模型只提出建議（`tool_calls`），執行與回填是程式的工作。執行方式與 Week 1 相同，最後一行改成：
@@ -72,7 +86,7 @@ python week2_tool_dispatch.py
 
 ### Week 2 驗證狀態
 
-`week2_tool_dispatch.py` 已完成，並以本機模擬回應測試過成功、第二次呼叫失敗、401 三種情況。NVIDIA 帳戶仍在等待驗證，尚無法建立 API Key，因此尚未進行真實 API 呼叫，`week2_tool_use_log.md` 待實測後補上。模擬結果不作為對話紀錄繳交。
+已以本機 Ollama 模型 `qwen2.5:7b` 實際執行（`python run_with_ollama.py week2`），對話紀錄見 `week2_tool_use_log.md`：第一次回應取得 `http_get` 的 `tool_calls`，程式抓取 https://example.com 得到 200，回填 `role: "tool"` 後，第二次回應給出最終說明。
 
 ## Week 3：執行迴圈與對話狀態
 
@@ -97,7 +111,7 @@ python week3_agent_loop.py
 
 ### Week 3 驗證狀態
 
-多步執行 log 需要實際呼叫 NVIDIA API 才能產生，目前尚未附上。
+已以本機 Ollama 模型 `qwen2.5:7b` 實際執行（`python run_with_ollama.py week3`），多步執行 log 見 `week3_log.md`：兩行 `tool_call`（`messages 1 -> 4`、`4 -> 6`）與一行 `final`。
 
 ## Week 4：多工具與錯誤回填
 
@@ -126,4 +140,4 @@ python week4_multi_tools.py
 
 1. **工具層七種情況**（講義第 5 節）：在本機以 HTTP 伺服器與不回應的連線直接呼叫 `dispatch`，`ok` 與 `error.type` 均與講義相符。
 2. **迴圈中的失敗回填**（講義第 7 節）：以替身模型驗證 `read_file` 失敗後結果寫入 `messages`，下一輪改用 `http_get` 成功。
-3. **NVIDIA 模型實際執行**（講義第 8 節）：需要 API Key，尚未執行。取得後執行 `python week4_make_log.py --real`，會在同一個檔案補上失敗組（`notes.txt` 不存在）與成功組（`notes.txt` 存在）。
+3. **真實模型實際執行**（講義第 8 節）：以本機 Ollama 模型 `qwen2.5:7b` 執行（`python week4_make_log.py --ollama`）。失敗組（`notes.txt` 不存在）得到 `ok False`、`file_not_found`，下一輪回應提到檔案不存在並改用 `http_get`；成功組（`notes.txt` 存在）`read_file` 直接成功。取得 NVIDIA API Key 後，可改用 `python week4_make_log.py --real` 以講義指定模型重跑。

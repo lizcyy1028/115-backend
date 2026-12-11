@@ -4,8 +4,9 @@
 https://gloomcheng.github.io/115-backend/agent-runtime/ （CC BY 4.0）
 
 用法：
-  python week4_make_log.py          # 講義第 5、7 節：本機工具層 + 替身模型，不需要 API key
-  python week4_make_log.py --real   # 另外用 NVIDIA 模型跑失敗、成功各一組（需要 NVIDIA_API_KEY）
+  python week4_make_log.py            # 講義第 5、7 節：本機工具層 + 替身模型，不需要 API key
+  python week4_make_log.py --real     # 另外用 NVIDIA 模型跑失敗、成功各一組（需要 NVIDIA_API_KEY）
+  python week4_make_log.py --ollama   # 同上，但改用本機 Ollama 模型（預設 qwen2.5:7b，可用 OLLAMA_MODEL 指定）
 
 不會修改 week4_multi_tools.py；替身模型只在這支程式執行期間替換 call_model。
 """
@@ -27,7 +28,8 @@ from pathlib import Path
 import week4_multi_tools as agent
 
 LOG_PATH = Path(__file__).resolve().parent / "week4_log.md"
-TASK = "先讀 notes.txt；讀不到就抓 https://example.com，並說明兩次結果的差別。"
+OLLAMA_URL = "http://localhost:11434/v1/chat/completions"
+TASK ="先讀 notes.txt；讀不到就抓 https://example.com，並說明兩次結果的差別。"
 
 # 講義第 5 節的七個案例
 CASES = [
@@ -129,6 +131,15 @@ def redact(text):
     return text.replace(key, "***") if key else text
 
 
+def use_ollama(model):
+    """改用本機 Ollama：同樣是 OpenAI 相容的 /v1/chat/completions，只換網址與模型。"""
+    agent.API_URL = OLLAMA_URL
+    agent.MODEL = model
+    # call_model 會讀這個環境變數放進 Authorization；Ollama 不驗證它。
+    # 這裡蓋掉它，真的 NVIDIA key 就不會被送到別的地方。
+    os.environ["NVIDIA_API_KEY"] = "ollama-local"
+
+
 def real_runs():
     """失敗組：notes.txt 不存在；成功組：notes.txt 存在。"""
     notes = Path("notes.txt")
@@ -144,7 +155,9 @@ def real_runs():
 
 
 def code_block(text, lang="text"):
-    return [f"```{lang}", text.rstrip(), "```", ""]
+    # 內容本身含有 ``` 時（例如模型的回覆），外層改用更長的圍欄，才不會提早結束。
+    fence = "````" if "```" in text else "```"
+    return [f"{fence}{lang}", text.rstrip(), fence, ""]
 
 
 def run_section(title, note, run):
@@ -156,12 +169,12 @@ def run_section(title, note, run):
     return lines
 
 
-def write_log(rows, stand_in, real):
+def write_log(rows, stand_in, real, command, model_note):
     lines = [
         "# Week 4 成功／失敗 log",
         "",
         f"- 產生時間：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-        "- 產生方式：`python week4_make_log.py`" + (" --real" if real else ""),
+        f"- 產生方式：`{command}`",
         "- 本機測試目標：`127.0.0.1:8000` 為 HTTP 伺服器，`127.0.0.1:8001` 接受連線但不回應。",
         "",
         "## 1. 工具層：七種情況（講義第 5 節）",
@@ -189,20 +202,41 @@ def write_log(rows, stand_in, real):
         "最後的 reply 是劇本中的固定文字，不是 NVIDIA 模型產生的。這一節驗證的是：失敗結果有寫進 `messages`，迴圈沒有中斷。",
         stand_in,
     )
-    lines += ["## 3. NVIDIA 模型實際執行（講義第 8 節）", ""]
+    lines += ["## 3. 真實模型實際執行（講義第 8 節）", ""]
     if real:
         failure, success = real
+        lines += [model_note, ""]
         lines += run_section("失敗組：notes.txt 不存在", f"任務：{TASK}", failure)
         lines += run_section("成功組：notes.txt 存在", f"任務：{TASK}", success)
     else:
-        lines += ["尚未執行：需要 NVIDIA API Key。取得後執行 `python week4_make_log.py --real` 補上失敗、成功兩組。", ""]
+        lines += [
+            "尚未執行。執行 `python week4_make_log.py --real`（NVIDIA，需要 API Key）"
+            "或 `python week4_make_log.py --ollama`（本機 Ollama）補上失敗、成功兩組。",
+            "",
+        ]
     LOG_PATH.write_text("\n".join(lines), encoding="utf-8")
 
 
 def main():
-    real_mode = "--real" in sys.argv[1:]
-    if real_mode and not os.environ.get("NVIDIA_API_KEY", "").strip():
-        raise SystemExit("--real 需要先設定 NVIDIA_API_KEY。")
+    ollama_mode = "--ollama" in sys.argv[1:]
+    real_mode = "--real" in sys.argv[1:] or ollama_mode
+    command = "python week4_make_log.py"
+    model_note = ""
+    if ollama_mode:
+        model = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
+        use_ollama(model)
+        command += " --ollama"
+        model_note = (
+            f"模型：`{model}`，在本機以 Ollama 執行（`{OLLAMA_URL}`）。"
+            "講義指定的是 NVIDIA 的 `minimaxai/minimax-m3.1-flash`；NVIDIA 帳戶尚待驗證，"
+            "經老師同意改用本機模型。Ollama 提供相同格式的 Chat Completions API，"
+            "`week4_multi_tools.py` 未修改，只替換 `API_URL` 與 `MODEL`。"
+        )
+    elif real_mode:
+        if not os.environ.get("NVIDIA_API_KEY", "").strip():
+            raise SystemExit("--real 需要先設定 NVIDIA_API_KEY。")
+        command += " --real"
+        model_note = f"模型：`{agent.MODEL}`（NVIDIA，`{agent.API_URL}`）。"
     if Path("notes.txt").exists():
         raise SystemExit("目前資料夾已有 notes.txt；七種情況需要它不存在，請先移走。")
 
@@ -220,10 +254,10 @@ def main():
 
     real = None
     if real_mode:
-        print("執行 NVIDIA 模型：失敗組、成功組…")
+        print(f"執行真實模型（{agent.MODEL}）：失敗組、成功組…")
         real = real_runs()
 
-    write_log(rows, stand_in, real)
+    write_log(rows, stand_in, real, command, model_note)
     print(f"已寫入：{LOG_PATH}")
 
 
