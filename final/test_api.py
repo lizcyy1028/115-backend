@@ -13,7 +13,7 @@ from unittest import mock
 from fastapi.testclient import TestClient
 
 import harness
-from final import database, main
+from final import auth, database, main, safe_http
 
 CALL = {
     "id": "call_1",
@@ -24,20 +24,31 @@ ASK = (200, "tool_calls", {"role": "assistant", "content": None, "tool_calls": [
 ANSWER = (200, "stop", {"role": "assistant", "content": "完成"})
 
 
-class ApiTest(unittest.TestCase):
+class ServiceTest(unittest.TestCase):
+    """準備一個暫時的資料庫、替身模型，並以 alice 登入。"""
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.enter(mock.patch.object(database, "DB_PATH", str(Path(folder.name) / "test.db")))
         self.enter(mock.patch.object(harness, "API_KEY", "key-123"))
+        self.enter(mock.patch.object(auth, "SECRET", "s" * 32))
         self.enter(contextlib.redirect_stdout(io.StringIO()))
         self.model = self.enter(mock.patch.object(harness, "call_model"))
         self.client = self.enter(TestClient(main.app))
+        self.client.headers.update(self.sign_up("alice"))
 
     def enter(self, context):
         value = context.__enter__()
         self.addCleanup(context.__exit__, None, None, None)
         return value
+
+    def sign_up(self, username):
+        """註冊並登入，回傳要帶的 Header。"""
+        account = {"username": username, "password": "password-1"}
+        self.assertEqual(self.client.post("/register", json=account).status_code, 201)
+        token = self.client.post("/login", json=account).json()["access_token"]
+        return {"Authorization": f"Bearer {token}"}
 
     def submit(self, replies, **body):
         """送出任務並取回結果。TestClient 會等背景任務做完才返回。"""
@@ -46,6 +57,8 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(response.status_code, 202)
         return self.client.get(response.headers["Location"]).json()
 
+
+class RunTest(ServiceTest):
     def test_health(self):
         self.assertEqual(self.client.get("/health").status_code, 200)
 
@@ -72,7 +85,7 @@ class ApiTest(unittest.TestCase):
         self.assertNotIn("tool_result", [event["event"] for event in run["events"]])
 
     def test_bad_requests(self):
-        for body in [{}, {"task": ""}, {"task": "   "}, {"task": 5}, {"task": "x" * 2001}]:
+        for body in [{}, {"task": ""}, {"task": "   "}, {"task": 5}, {"task": "x" * 2001}, {"task": "x", "user_id": 2}]:
             with self.subTest(body=str(body)[:30]):
                 self.assertEqual(self.client.post("/runs", json=body).status_code, 422)
         # 損壞的 Unicode 字元：曾經讓伺服器回 500
@@ -92,10 +105,95 @@ class ApiTest(unittest.TestCase):
         self.assertNotIn("key-123", str(run))
 
     def test_unfinished_runs_are_closed_on_restart(self):
-        run_id = database.create_run("中斷的任務", False)
+        run_id = database.create_run(1, "中斷的任務", False)
         database.start_run(run_id)
         database.init()
         self.assertEqual(database.get_run(run_id)["stop_reason"], "server_restarted")
+
+
+class AuthTest(ServiceTest):
+    def assert_unauthorized(self, response):
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.headers["WWW-Authenticate"], "Bearer")
+
+    def test_login_is_required(self):
+        del self.client.headers["Authorization"]
+        for method, path in [("GET", "/me"), ("GET", "/runs"), ("GET", "/runs/1"), ("POST", "/runs")]:
+            with self.subTest(path=path, method=method):
+                self.assert_unauthorized(self.client.request(method, path, json={"task": "x"}))
+
+    def test_wrong_password_and_unknown_user_look_the_same(self):
+        replies = [
+            self.client.post("/login", json={"username": name, "password": "wrong-password"})
+            for name in ("alice", "nobody")
+        ]
+        for reply in replies:
+            self.assert_unauthorized(reply)
+        self.assertEqual(replies[0].json(), replies[1].json())
+
+    def test_bad_tokens(self):
+        header, payload, signature = auth.issue_token(1).split(".")
+        other = auth.issue_token(2).split(".")[1]
+        with mock.patch.object(auth, "SECRET", "x" * 32):
+            other_secret = auth.issue_token(1)
+        cases = {
+            "格式錯誤": "abc",
+            "內容被換掉": f"{header}.{other}.{signature}",
+            "沒有簽名": f"{header}.{payload}.",
+            "別的密鑰": other_secret,
+            "過期": auth.issue_token(1, seconds=-1),
+            "使用者不存在": auth.issue_token(999),
+        }
+        for name, token in cases.items():
+            with self.subTest(name):
+                bearer = {"Authorization": f"Bearer {token}"}
+                self.assert_unauthorized(self.client.get("/me", headers=bearer))
+
+    def test_users_only_see_their_own_runs(self):
+        run = self.submit([ANSWER])
+        bob = self.sign_up("bob")
+        self.assertEqual(self.client.get(f"/runs/{run['id']}", headers=bob).status_code, 403)
+        self.assertEqual(self.client.get("/runs", headers=bob).json(), [])
+        database.make_admin("bob")  # 不用重新登入，權限立刻生效
+        self.assertEqual(self.client.get(f"/runs/{run['id']}", headers=bob).status_code, 200)
+        self.assertEqual(self.client.get("/runs", headers=bob).json()[0]["username"], "alice")
+
+    def test_register_rules(self):
+        good = {"username": "carol", "password": "password-1"}
+        self.assertEqual(self.client.post("/register", json={**good, "username": "ALICE"}).status_code, 409)
+        for change in [{"username": "a b"}, {"username": "ab"}, {"password": "short"}, {"role": "admin"}]:
+            with self.subTest(change=change):
+                self.assertEqual(self.client.post("/register", json={**good, **change}).status_code, 422)
+
+    def test_password_is_not_stored(self):
+        stored = database.find_user("alice")["password_hash"]
+        self.assertNotIn("password-1", stored)
+        self.assertNotEqual(stored, auth.hash_password("password-1"))  # salt 不同，雜湊就不同
+
+
+class SafeHttpTest(unittest.TestCase):
+    def test_internal_addresses_are_denied(self):
+        urls = [
+            "http://127.0.0.1:11434/",
+            "http://localhost/",
+            "http://[::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://10.0.0.1/",
+            "http://192.168.1.1/",
+            "http://169.254.169.254/",
+            "http://0.0.0.0/",
+            "http://2130706433/",  # 127.0.0.1 的十進位寫法
+            "http://127.0.0.1\\@example.com/",  # 不同程式對這個網址的解析不同
+            "file:///etc/hosts",
+        ]
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertIsNotNone(safe_http.guard_public_url({"url": url}))
+        self.assertIsNone(safe_http.guard_public_url({"url": "https://1.1.1.1/"}))
+
+    def test_service_uses_the_safe_version(self):
+        self.assertIs(harness.TOOLS["http_get"]["guard"], safe_http.guard_public_url)
+        self.assertIs(harness.TOOLS["http_get"]["handler"], safe_http.http_get)
 
 
 if __name__ == "__main__":

@@ -3,9 +3,10 @@
 import logging
 
 import harness
-from final import database
+from final import database, safe_http
 
 log = logging.getLogger("uvicorn.error")
+safe_http.install()
 
 
 class DatabaseTrace:
