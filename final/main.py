@@ -5,23 +5,27 @@
 """
 
 import contextlib
-import sys
+import secrets
+import time
+import traceback
+from pathlib import Path as FilePath
 from typing import Annotated
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Path, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 import harness
-from final import auth, database, worker
+from final import auth, database, logs, worker
+
+STATIC = FilePath(__file__).parent / "static"
 
 
 @contextlib.asynccontextmanager
 async def lifespan(app):
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="backslashreplace")
     if len(auth.SECRET) < 32:
         raise RuntimeError("請先設定 APP_SECRET（至少 32 個字元）：export APP_SECRET=$(openssl rand -hex 32)")
     database.init()
@@ -74,6 +78,28 @@ def current_user(
 CurrentUser = Annotated[database.sqlite3.Row, Depends(current_user)]
 
 
+@app.middleware("http")
+async def record_request(request: Request, call_next):
+    """每個請求給一個編號，寫進 log，也放在 Response 的 X-Request-ID。"""
+    request_id = request.state.request_id = secrets.token_hex(8)
+    started = time.monotonic()
+    try:
+        response = await call_next(request)
+    except Exception:  # 程式沒處理到的錯誤：細節只留在 log，Client 只拿到編號
+        logs.write("error", request_id=request_id, traceback=harness.redact(traceback.format_exc()))
+        response = JSONResponse({"detail": "伺服器發生錯誤", "request_id": request_id}, status_code=500)
+    response.headers["X-Request-ID"] = request_id
+    logs.write(
+        "request",
+        request_id=request_id,
+        method=request.method,
+        path=request.url.path,
+        status=response.status_code,
+        ms=round((time.monotonic() - started) * 1000),
+    )
+    return response
+
+
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request, exc):
     """指出哪個欄位錯、為什麼錯，但不把使用者的輸入原樣送回去。"""
@@ -113,13 +139,18 @@ def me(user: CurrentUser):
 
 @app.post("/runs", status_code=202)
 def create_run(
-    body: RunRequest, user: CurrentUser, background: BackgroundTasks, response: Response
+    body: RunRequest,
+    user: CurrentUser,
+    request: Request,
+    background: BackgroundTasks,
+    response: Response,
 ):
     """收下任務就先回 202，模型在背景執行；用 GET /runs/{id} 查進度。"""
     if not harness.API_KEY:
         raise HTTPException(503, "伺服器沒有設定 NVIDIA_API_KEY")
-    run_id = database.create_run(user["id"], harness.redact(body.task), body.dry_run)
-    background.add_task(worker.execute_run, run_id, body.task, body.dry_run)
+    request_id = request.state.request_id
+    run_id = database.create_run(user["id"], request_id, harness.redact(body.task), body.dry_run)
+    background.add_task(worker.execute_run, run_id, request_id, body.task, body.dry_run)
     response.headers["Location"] = f"/runs/{run_id}"
     return {"id": run_id, "status": "queued"}
 
@@ -138,3 +169,14 @@ def get_run(run_id: RunId, user: CurrentUser):
     if run["user_id"] != user["id"] and user["role"] != "admin":
         raise HTTPException(403, "這是別人的任務")
     return run
+
+
+# ---- 網頁 ----
+@app.get("/", include_in_schema=False)
+def index():
+    """CSP 只允許載入自己的程式，就算有人在任務裡塞 script 也不會執行。"""
+    headers = {"Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'"}
+    return FileResponse(STATIC / "index.html", headers=headers)
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")

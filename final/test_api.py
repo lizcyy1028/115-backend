@@ -5,6 +5,7 @@
 
 import contextlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,7 +34,7 @@ class ServiceTest(unittest.TestCase):
         self.enter(mock.patch.object(database, "DB_PATH", str(Path(folder.name) / "test.db")))
         self.enter(mock.patch.object(harness, "API_KEY", "key-123"))
         self.enter(mock.patch.object(auth, "SECRET", "s" * 32))
-        self.enter(contextlib.redirect_stdout(io.StringIO()))
+        self.log = self.enter(contextlib.redirect_stderr(io.StringIO()))
         self.model = self.enter(mock.patch.object(harness, "call_model"))
         self.client = self.enter(TestClient(main.app))
         self.client.headers.update(self.sign_up("alice"))
@@ -42,6 +43,10 @@ class ServiceTest(unittest.TestCase):
         value = context.__enter__()
         self.addCleanup(context.__exit__, None, None, None)
         return value
+
+    def log_rows(self, event):
+        rows = [json.loads(line) for line in self.log.getvalue().splitlines()]
+        return [row for row in rows if row["event"] == event]
 
     def sign_up(self, username):
         """註冊並登入，回傳要帶的 Header。"""
@@ -75,8 +80,7 @@ class RunTest(ServiceTest):
     def test_failures_are_saved(self):
         run = self.submit([harness.ModelError("Unauthorized", 401)])
         self.assertEqual((run["status"], run["stop_reason"]), ("failed", "model_error"))
-        with self.assertLogs("uvicorn.error", "ERROR"):
-            run = self.submit([RuntimeError("bug")])
+        run = self.submit([RuntimeError("bug")])
         self.assertEqual((run["status"], run["stop_reason"]), ("failed", "crashed"))
 
     def test_dry_run(self):
@@ -105,10 +109,41 @@ class RunTest(ServiceTest):
         self.assertNotIn("key-123", str(run))
 
     def test_unfinished_runs_are_closed_on_restart(self):
-        run_id = database.create_run(1, "中斷的任務", False)
+        run_id = database.create_run(1, "req", "中斷的任務", False)
         database.start_run(run_id)
         database.init()
         self.assertEqual(database.get_run(run_id)["stop_reason"], "server_restarted")
+
+    def test_web_page(self):
+        page = self.client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("default-src 'self'", page.headers["Content-Security-Policy"])
+        for name in ["app.js", "style.css"]:
+            self.assertIn(f"/static/{name}", page.text)
+            self.assertEqual(self.client.get(f"/static/{name}").status_code, 200)
+
+
+class LogTest(ServiceTest):
+    def test_one_request_id_connects_request_run_and_tools(self):
+        run = self.submit([ASK, ANSWER])
+        for event in ["request", "model_response", "tool_result", "run_finished"]:
+            with self.subTest(event=event):
+                self.assertIn(run["request_id"], [row["request_id"] for row in self.log_rows(event)])
+
+    def test_crash_shows_only_an_id_to_the_client(self):
+        with mock.patch.object(database, "list_runs", side_effect=RuntimeError("秘密細節")):
+            response = self.client.get("/runs")
+        self.assertEqual(response.status_code, 500)
+        self.assertNotIn("秘密細節", response.text)
+        error = self.log_rows("error")[0]
+        self.assertIn("秘密細節", error["traceback"])
+        self.assertEqual(error["request_id"], response.json()["request_id"])
+
+    def test_log_has_no_secrets(self):
+        self.submit([ANSWER], task="私人任務內容")
+        token = self.client.headers["Authorization"].split()[1]
+        for secret in ["私人任務內容", "password-1", token, "key-123"]:
+            self.assertNotIn(secret, self.log.getvalue())
 
 
 class AuthTest(ServiceTest):

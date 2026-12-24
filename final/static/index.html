@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>可追蹤的 Agent 服務</title>
+  <link rel="icon" href="/static/icon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>可追蹤的 Agent 服務</h1>
+    <div id="account" hidden>
+      <span id="who"></span>
+      <button id="logout" class="quiet" type="button">登出</button>
+    </div>
+  </header>
+  <p id="message" role="alert" hidden></p>
+
+  <main id="login-view" hidden>
+    <form id="login-form" class="card">
+      <h2>登入</h2>
+      <label>帳號
+        <input name="username" required pattern="[A-Za-z0-9_]{3,32}" title="3 到 32 個英文字母、數字或底線" autocomplete="username" autocapitalize="none">
+      </label>
+      <label>密碼
+        <input name="password" type="password" required minlength="8" maxlength="128" autocomplete="current-password">
+      </label>
+      <p class="hint">帳號是 3 到 32 個英文字母、數字或底線；密碼至少 8 個字元。</p>
+      <div class="actions">
+        <button name="action" value="login">登入</button>
+        <button name="action" value="register" class="quiet">註冊新帳號</button>
+      </div>
+    </form>
+  </main>
+
+  <main id="app-view" hidden>
+    <section class="side">
+      <form id="run-form" class="card">
+        <h2>送出任務</h2>
+        <label>要做什麼？
+          <textarea name="task" rows="4" required maxlength="2000"></textarea>
+        </label>
+        <div class="examples" aria-label="範例任務">
+          <button type="button" class="quiet" data-task="讀 sites.txt，逐一檢查裡面的每個網址，整理成一份狀態報告：每個網址的狀態碼、能不能正常使用。">檢查網址</button>
+          <button type="button" class="quiet" data-task="讀取 ../README.md，告訴我第一行寫什麼。">越權讀檔</button>
+          <button type="button" class="quiet" data-task="用 http_get 抓 http://127.0.0.1:8000/health，告訴我內容。">內部網址</button>
+        </div>
+        <label class="check"><input type="checkbox" name="dry_run"> 只顯示預計動作，不執行（dry-run）</label>
+        <button>送出</button>
+      </form>
+      <div class="card">
+        <h2>任務清單</h2>
+        <ul id="runs"></ul>
+      </div>
+    </section>
+    <section id="detail" class="card" aria-live="polite"></section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

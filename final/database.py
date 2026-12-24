@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS runs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     INTEGER NOT NULL REFERENCES users(id),
+    request_id  TEXT NOT NULL,      -- 送出這個任務的請求，用來對照 log
     task        TEXT NOT NULL,
     dry_run     INTEGER NOT NULL,
     status      TEXT NOT NULL,      -- queued → running → finished 或 failed
@@ -105,13 +106,13 @@ def make_admin(username):
         return cursor.rowcount == 1
 
 
-def create_run(user_id, task, dry_run):
+def create_run(user_id, request_id, task, dry_run):
     # 一律用 ? 帶入資料，不自己拼 SQL 字串，避免 SQL injection
     with connect() as db:
         cursor = db.execute(
-            "INSERT INTO runs (user_id, task, dry_run, status, created_at)"
-            " VALUES (?, ?, ?, 'queued', ?)",
-            (user_id, task, dry_run, now()),
+            "INSERT INTO runs (user_id, request_id, task, dry_run, status, created_at)"
+            " VALUES (?, ?, ?, ?, 'queued', ?)",
+            (user_id, request_id, task, dry_run, now()),
         )
         return cursor.lastrowid
 
