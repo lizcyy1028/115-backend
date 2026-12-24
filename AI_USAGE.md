@@ -7,8 +7,8 @@
 - **工具**：
   - Week 1（2026-11-13 至 11-20）：Codex、Gemini、Claude（見文末「Week 1」）。
   - Week 2 到 Week 4（2026-11-27 至 12-11）：Claude Code（Anthropic 的 AI 程式助理，模型 Claude Opus 5.5），在本機終端機中操作本 repo。
-  - Week 5、Week 6（2026-12-24）：Claude Code，模型 Claude Opus 5.6。
-- **範圍**：Week 1 到 Week 6 的程式、log 與 README 都有 AI 協助。每一項 AI 產出都能對應到 commit、測試與 log（見第 2、3 節與「Week 1」）。
+  - Week 5、Week 6、期末專題（2026-12-24 起）：Claude Code，模型 Claude Opus 5.6。
+- **範圍**：Week 1 到 Week 6 與期末專題的程式、log 與 README 都有 AI 協助。每一項 AI 產出都能對應到 commit、測試與 log（見第 2、3 節與「Week 1」）。
 - **程式以講義為準**：Week 3、Week 4 的程式採用講義原文，已逐字比對確認；Week 2 的擴寫附上完整 diff。Week 5、Week 6 講義只有大綱、沒有範例程式，所以由 AI 以前一週的程式為底撰寫。
 - **秘密不交給 AI**：NVIDIA API Key、密碼與個人資料都沒有提供給 AI，也沒有進入 repo 或 log。
 - **主動揭露**：AI 一開始在 Week 2 的 commit 訊息加了共同作者標記，我當時要求移除，並以強制推送覆蓋。之後了解課程規定，改為用本檔案集中、完整地揭露 AI 的使用方式。
@@ -43,6 +43,8 @@
 | 12/24 | 撰寫 Week 5 並實際執行給我看；看過結果後，同意補文件並推上 GitHub |
 | 12/24 | 要求先確認 Week 5 檢查無誤，再開始做 Week 6 |
 | 12/24 | 要求確認 Week 5、Week 6 沒有 bug 之後，一起推上 GitHub |
+| 12/24 | 討論期末專題的方向：個人專題、在自己的電腦上展示；AI 依課程要求規劃為 API、資料庫、認證、部署、log |
+| 12/24 | 看過第 1 步「API 與資料庫」的執行結果後，要求推上 GitHub，再接著做登入與權限 |
 
 ## 2. 模型提出的 diff
 
@@ -61,6 +63,7 @@
 | `harness.py`、`test_harness.py`、`workspace/sites.txt`、`README.md` 的 Week 6 段落 | AI 撰寫；`harness.py` 以 `week5_trace_guard.py` 為底，可用 `diff week5_trace_guard.py harness.py` 查看差異 | 加入 `harness.py` 的 commit |
 | `week5_trace_guard.py` 的修正 | AI 修正：路徑含空字元、模型回應格式異常、無法編碼的字元、極短的金鑰，都不再讓程式中斷或破壞 trace | 同上 |
 | `demo_trace.jsonl` | 程式實際執行產生，未修改 | 同上 |
+| `final/` | AI 撰寫；`harness.py` 沒有修改，由 `final/worker.py` 呼叫 | `git log -- final` |
 | `week2_tool_use_log.md`、`week3_log.md`、`week4_log.md` | 程式實際執行產生；`week3_log.md` 的重跑說明由 AI 補充 | `f373d5c` |
 
 <details>
@@ -348,6 +351,8 @@
 | 12/24 | Week 6 修改系統提示後再執行 5 次 | 5 次都檢查完三個網址，狀態碼正確 | 第 1 次的紀錄為 `demo_trace.jsonl` |
 | 12/24 | Week 6 以 Ollama 測試越權、dry-run、`AGENT_MAX_STEPS=1` | 分別被拒絕並說明原因、只列出預計動作、以 `max_steps` 停止 | 本機測試，未進 repo |
 | 12/24 | 以本機假的模型伺服器，對 Week 5、Week 6 各測 24 種回應（401、500、非 JSON、缺欄位、逾時等） | 第一次 48 項中有 21 項失敗，多為程式中斷、沒有寫下 `stop`；修正後 48 項全部通過 | 本機測試，未進 repo；主要案例已納入 `test_harness.py` |
+| 12/24 | 期末專題第 1 步：8 個 API 測試，並以 Ollama 實際執行一個任務 | 通過；任務約 23 秒完成，5 個步驟都存進資料庫 | `python -m unittest final.test_api -v` |
+| 12/24 | 期末專題第 1 步：以 `curl` 送出異常輸入、SQL injection 字串、同時 10 個任務 | 損壞的 Unicode 字元原本回 500，修正後回 422；其餘正常 | 已納入 `final/test_api.py` |
 
 ### 執行紀錄中的觀察
 
@@ -365,6 +370,7 @@
 - **改用本機 Ollama 模型**：NVIDIA 帳戶尚待驗證，經老師同意採用替代方案；課程程式不修改，只在執行期間替換網址與模型，並在每份 log 標明實際使用的模型。
 - **Week 5 的設計（以下為 AI 提出的理由）**：把 `dispatch` 拆成 `check` 與 `execute`，讓 dry-run 與正式執行共用同一套檢查；檔案限制在獨立的 `workspace/`，避免讀到 repo 裡的其他檔案；失敗的第 4 次執行保留在 trace，不刪除。我看過執行結果後同意採用。
 - **Week 6 的設計（以下為 AI 提出的理由）**：示範任務要先讀檔案才知道有哪些網址，所以一定要跑多步；trace 記錄每一步新增的訊息，才能還原當時送出的 Request；加入 `--show`，讓沒看過程式的人也能讀懂 trace。
+- **期末專題第 1 步的設計（以下為 AI 提出的理由）**：模型要跑二十幾秒，所以先回 202、在背景執行；trace 改存 SQLite，查詢時不用讀檔；SQL 一律用 `?` 帶入資料，避免 SQL injection。
 - **修改紀錄**：目前沒有自行修改 AI 產出的程式。我正從 Week 1 開始逐週理解這些程式，並準備講義的自我檢查問題；之後的修改會補記在本檔。
 
 ## Week 1

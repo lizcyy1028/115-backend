@@ -6,6 +6,8 @@
 
 > 最終成果是 `harness.py`，一個可追蹤的 CLI agent。架構、工具、停止條件與限制見 [Week 6](#week-6可追蹤的-cli-agent)。
 
+> 期末專題在 [`final/`](final/README.md)，把 `harness.py` 變成網頁服務。
+
 ## 檔案
 
 - `AI_USAGE.md`：依課程規定揭露 AI 的使用方式（問題與上下文、diff、測試輸出、接受理由）。

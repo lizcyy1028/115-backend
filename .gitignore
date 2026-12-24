@@ -8,3 +8,4 @@ __pycache__/
 .DS_Store
 week2_tool_use_log_failed.md
 traces/
+final/app.db*
