@@ -4,6 +4,8 @@
 
 依據 Fuyuan Cheng (@gloomcheng) 的[Week 1 教材](https://gloomcheng.github.io/115-backend/agent-runtime/)撰寫。教材授權：[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.zh-hant)。
 
+> 最終成果是 `harness.py`，一個可追蹤的 CLI agent。架構、工具、停止條件與限制見 [Week 6](#week-6可追蹤的-cli-agent)。
+
 ## 檔案
 
 - `AI_USAGE.md`：依課程規定揭露 AI 的使用方式（問題與上下文、diff、測試輸出、接受理由）。
@@ -17,7 +19,10 @@
 - `week3_log.md`：Week 3 多步執行 log。
 - `week5_trace_guard.py`：Week 5 執行紀錄與邊界。以 Week 4 為底，加上 trace 檔、環境變數設定、路徑護欄與 `--dry-run`。
 - `trace.jsonl`：Week 5 的 trace 範例，共四次執行。
-- `workspace/`：Week 5 的 `read_file` 唯一可以讀取的資料夾。
+- `workspace/`：Week 5、Week 6 的 `read_file` 唯一可以讀取的資料夾。
+- `harness.py`：Week 6 整合後的 CLI agent。
+- `demo_trace.jsonl`：Week 6 端到端示範的 trace。
+- `test_harness.py`：`harness.py` 的測試，不需要 API key。
 - `run_with_ollama.py`：以本機 Ollama 模型執行 Week 2、Week 3 並寫出 log（見下方「改用本機模型」）。
 - `requirements.txt`：執行需要的 Python 套件。
 - `.gitignore`：排除金鑰設定、虛擬環境及 Python 暫存檔。
@@ -159,7 +164,7 @@ python week5_trace_guard.py --dry-run "先讀 notes.txt，再抓 https://example
 
 | 環境變數 | 預設值 | 用途 |
 |---|---|---|
-| `NVIDIA_API_KEY` | 無，必填 | API 金鑰；使用 Ollama 時填任意文字即可 |
+| `NVIDIA_API_KEY` | 無，必填 | API 金鑰；使用 Ollama 時填 `ollama-local` 即可 |
 | `AGENT_API_URL` | NVIDIA 的 Chat Completions 網址 | 模型 API 位置 |
 | `AGENT_MODEL` | `minimaxai/minimax-m3.1-flash` | 模型名稱 |
 | `AGENT_MAX_STEPS` | `6` | 最多執行幾輪 |
@@ -214,3 +219,99 @@ export AGENT_MODEL=qwen2.5:7b
 - dry-run 只顯示第一輪的動作，因為沒有真實結果可以回填。
 - 模型把工具呼叫寫成普通文字時，程式會當成最終回答，不會重試。
 - trace 只遮蔽 API key；任務、檔案內容與網頁摘要會原樣記錄，不要放入個人資料。
+
+## Week 6：可追蹤的 CLI agent
+
+`harness.py` 整合前五週的成果：接受一段任務描述，讓模型決定要用什麼工具，由程式檢查、執行、回填，並把每一步寫進 trace。
+
+```zsh
+python harness.py "讀 sites.txt，逐一檢查裡面的每個網址，整理成一份狀態報告：每個網址的狀態碼、能不能正常使用。"
+python harness.py --dry-run "讀 sites.txt，逐一檢查裡面的每個網址"   # 只顯示預計動作
+python harness.py --show demo_trace.jsonl                             # 把 trace 整理成一步一步的說明
+python -m unittest test_harness -v                                    # 測試，不需要 API key
+```
+
+每次執行的 trace 預設存成 `traces/時間.jsonl`（不進 repo），可用 `--trace 檔案` 指定位置。任務正常結束時結束碼為 0，因錯誤、步數上限或中斷而停止時為 1。
+
+### 架構
+
+```mermaid
+flowchart TD
+    A[任務描述] --> B[messages]
+    B --> C[call_model：送出 Request]
+    C --> D{有 tool_calls？}
+    D -- 沒有 --> E[印出回答並停止]
+    D -- 有 --> F{check：檢查參數與護欄}
+    F -- 不通過 --> H[失敗結果與原因]
+    F -- 通過 --> G[execute：執行工具]
+    G --> I[回填 role: tool]
+    H --> I
+    I --> B
+```
+
+每一個步驟都會寫入 trace。
+
+| 部分 | 工作 | 來自 |
+|---|---|---|
+| `call_model` | 送出一次 HTTP Request，檢查 status，取出 assistant 訊息 | Week 1 |
+| `TOOLS`、`execute` | 工具描述與執行；失敗也用同一種格式回傳 | Week 2、4 |
+| `run` | 維護 `messages`、回填結果、決定何時停止 | Week 3 |
+| `check`、`guard_*`、`Trace` | 執行前檢查、護欄、執行紀錄 | Week 5 |
+| `main`、`show`、`SYSTEM_PROMPT` | 命令列介面、閱讀 trace、給模型的固定規則 | Week 6 |
+
+### 工具清單
+
+| 工具 | 參數 | 回傳 | 限制 |
+|---|---|---|---|
+| `read_file` | `path` | 檔案前 2000 字、是否被截斷 | 只能讀 `workspace/` 裡的檔案 |
+| `http_get` | `url` | 狀態碼、內容前 300 字 | 只接受 `http://`、`https://`，只能 GET |
+
+### 停止條件
+
+| 原因 | 意義 |
+|---|---|
+| `no_tool_calls` | 模型沒有再要求工具，直接回答 |
+| `max_steps` | 到達步數上限，任務沒有完成 |
+| `model_error` | 連不上模型、狀態碼不是 2xx，或回應格式不對 |
+| `dry_run` | 已列出第一輪的預計動作 |
+| `interrupted` | 使用者按下 Ctrl-C |
+
+### 設定
+
+環境變數與 [Week 5 的設定表](#設定)相同，有兩點差異：新增 `AGENT_TEMPERATURE`（預設 `1`）；trace 位置改用 `--trace` 指定，不讀 `AGENT_TRACE_PATH`。
+
+### 安全限制
+
+- 模型只能提出要求，每一個工具呼叫都要先通過 `check` 才會執行。
+- 沒有寫入檔案或執行指令的工具。
+- 金鑰只從環境變數讀取；trace 不記錄 Authorization Header，內容中出現的金鑰會換成 `***`。
+
+### 端到端示範
+
+`demo_trace.jsonl` 由本機 Ollama 模型 `qwen2.5:7b`（`AGENT_TEMPERATURE=0.2`）實際執行產生。模型必須先讀檔案才知道有哪些網址，總共五步：
+
+| 步驟 | 模型要求 | 結果 |
+|---|---|---|
+| 1 | `read_file` `sites.txt` | 取得三個網址 |
+| 2 | `http_get` `https://example.com` | 200 |
+| 3 | `http_get` `https://example.org` | 200 |
+| 4 | `http_get` `https://example.com/missing` | 404；工具有正常完成工作，所以仍是 `ok: true` |
+| 5 | 無，直接回答 | 三個網址的狀態報告，停止原因 `no_tool_calls` |
+
+每次 Request 的內容可由 trace 還原：`model_request` 的 `new_messages` 是這一步新增的訊息，把第 1 步到第 N 步的 `new_messages` 接起來，就是第 N 步送出的完整 `messages`。
+
+### 設計取捨
+
+- **`new_messages` 只記新增的部分**：每一步都記完整 `messages` 會讓 trace 大量重複。
+- **失敗回填給模型，而不是讓程式結束**：模型能說明原因或改用其他方法；代價是可能多花幾輪，所以需要步數上限。
+- **系統提示要求做完才回答**：第一版提示沒有這條規則，3 次示範中模型都還沒檢查完所有網址就先回答。加上規則後，連續 5 次都完成。
+
+### 已知限制
+
+- `no_tool_calls` 只代表模型不再要求工具，不保證任務真的完成，仍要核對回答與 trace。
+- 模型把工具呼叫寫成普通文字時，會被當成回答，不會重試。
+- `http_get` 不限制網站，內部網址也能抓取；會先下載整個網頁再取前 300 字，不解析 HTML，網頁沒有標明編碼時中文可能變成亂碼。
+- `messages` 只增不減，任務太長會超過模型的 context 上限。
+- 模型呼叫失敗時不會自動重試。
+- trace 只遮蔽金鑰；任務、檔案內容與網頁摘要會原樣記錄，不要放入個人資料。
+- 尚未以講義指定的 NVIDIA 模型執行。

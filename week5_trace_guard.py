@@ -12,6 +12,7 @@ https://gloomcheng.github.io/115-backend/agent-runtime/ （CC BY 4.0）
 import argparse
 import json
 import os
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -33,19 +34,28 @@ TRACE_PATH = Path(os.environ.get("AGENT_TRACE_PATH", "trace.jsonl"))
 RUN_ID = datetime.now().strftime("%Y%m%d-%H%M%S")
 
 
+def redact(value):
+    """把內容裡的 API key 換成 ***；清單和字典就一層一層往裡面找。"""
+    if isinstance(value, str) and API_KEY:
+        return value.replace(API_KEY, "***")
+    if isinstance(value, list):
+        return [redact(item) for item in value]
+    if isinstance(value, dict):
+        return {key: redact(item) for key, item in value.items()}
+    return value
+
+
 def trace(step, event, **data):
     record = {
         "time": datetime.now().astimezone().isoformat(timespec="milliseconds"),
         "run_id": RUN_ID,
         "step": step,
         "event": event,
-        **data,
+        **redact(data),
     }
-    line = json.dumps(record, ensure_ascii=False)
-    if API_KEY:
-        line = line.replace(API_KEY, "***")  # 就算 key 混進內容，也不會寫進檔案
-    with TRACE_PATH.open("a", encoding="utf-8") as handle:
-        handle.write(line + "\n")
+    # backslashreplace：遇到無法存成 UTF-8 的字元時改寫成 \udXXX，不讓程式中斷
+    with TRACE_PATH.open("a", encoding="utf-8", errors="backslashreplace") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 # ---- 3. 工具與護欄 ----
@@ -61,7 +71,10 @@ def read_file(path):
 
 def guard_path(args):
     """可以執行就回傳 None；要拒絕就回傳原因。"""
-    target = (WORKSPACE / args["path"]).resolve()  # resolve 會把 ../ 和符號連結展開成真正的位置
+    try:
+        target = (WORKSPACE / args["path"]).resolve()  # resolve 會把 ../ 和符號連結展開成真正的位置
+    except (ValueError, OSError, RuntimeError) as exc:  # 例如路徑含有空字元
+        return f"invalid path: {exc}"
     if not target.is_relative_to(WORKSPACE):
         return f"path is outside the workspace: {args['path']}"
     return None
@@ -129,8 +142,8 @@ def check(name, arguments):
 
     try:
         args = json.loads(arguments)
-    except json.JSONDecodeError as exc:
-        return None, fail(name, "bad_arguments_json", str(exc), received=arguments[:200])
+    except (ValueError, TypeError, RecursionError) as exc:
+        return None, fail(name, "bad_arguments_json", str(exc), received=str(arguments)[:200])
     if not isinstance(args, dict):
         return None, fail(name, "bad_arguments_json", "arguments must be a JSON object")
 
@@ -197,8 +210,13 @@ def call_model(step, messages):
         return None
     try:
         choice = resp.json()["choices"][0]
-        message = choice["message"]
-    except (ValueError, KeyError, IndexError, TypeError):
+        message = dict(choice["message"])
+        finish_reason = choice.get("finish_reason")
+        tool_calls = [
+            {"id": call["id"], "name": call["function"]["name"], "arguments": call["function"]["arguments"]}
+            for call in message.get("tool_calls") or []
+        ]
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
         trace(step, "model_error", status=resp.status_code, message="unexpected response body")
         return None
     trace(
@@ -206,10 +224,8 @@ def call_model(step, messages):
         "model_response",
         status=resp.status_code,
         seconds=seconds,
-        finish_reason=choice.get("finish_reason"),
-        tool_calls=[
-            {"id": call["id"], **call["function"]} for call in message.get("tool_calls") or []
-        ],
+        finish_reason=finish_reason,
+        tool_calls=tool_calls,
         content=(message.get("content") or "")[:500],
     )
     return message
@@ -267,6 +283,7 @@ def run(task, dry_run=False):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description="可追蹤、可限制的 agent")
     parser.add_argument("task", help="要交給模型的任務")
     parser.add_argument("--dry-run", action="store_true", help="只顯示預計動作，不執行工具")

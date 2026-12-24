@@ -7,9 +7,9 @@
 - **工具**：
   - Week 1（2026-11-13 至 11-20）：Codex、Gemini、Claude（見文末「Week 1」）。
   - Week 2 到 Week 4（2026-11-27 至 12-11）：Claude Code（Anthropic 的 AI 程式助理，模型 Claude Opus 5.5），在本機終端機中操作本 repo。
-  - Week 5（2026-12-24）：Claude Code，模型 Claude Opus 5.6。
-- **範圍**：Week 1 到 Week 5 的程式、log 與 README 都有 AI 協助。每一項 AI 產出都能對應到 commit、測試與 log（見第 2、3 節與「Week 1」）。
-- **程式以講義為準**：Week 3、Week 4 的程式採用講義原文，已逐字比對確認；Week 2 的擴寫附上完整 diff。Week 5 講義只有大綱、沒有範例程式，所以由 AI 以 Week 4 程式為底撰寫。
+  - Week 5、Week 6（2026-12-24）：Claude Code，模型 Claude Opus 5.6。
+- **範圍**：Week 1 到 Week 6 的程式、log 與 README 都有 AI 協助。每一項 AI 產出都能對應到 commit、測試與 log（見第 2、3 節與「Week 1」）。
+- **程式以講義為準**：Week 3、Week 4 的程式採用講義原文，已逐字比對確認；Week 2 的擴寫附上完整 diff。Week 5、Week 6 講義只有大綱、沒有範例程式，所以由 AI 以前一週的程式為底撰寫。
 - **秘密不交給 AI**：NVIDIA API Key、密碼與個人資料都沒有提供給 AI，也沒有進入 repo 或 log。
 - **主動揭露**：AI 一開始在 Week 2 的 commit 訊息加了共同作者標記，我當時要求移除，並以強制推送覆蓋。之後了解課程規定，改為用本檔案集中、完整地揭露 AI 的使用方式。
 
@@ -41,6 +41,8 @@
 | 12/11 | 依課程規定整理本 AI 使用紀錄 |
 | 12/24 | 閱讀 Week 5 講義並整理驗收要求 |
 | 12/24 | 撰寫 Week 5 並實際執行給我看；看過結果後，同意補文件並推上 GitHub |
+| 12/24 | 要求先確認 Week 5 檢查無誤，再開始做 Week 6 |
+| 12/24 | 要求確認 Week 5、Week 6 沒有 bug 之後，一起推上 GitHub |
 
 ## 2. 模型提出的 diff
 
@@ -56,6 +58,9 @@
 | `README.md` 的 Week 2 到 Week 4 段落、`.gitignore` 一行 | AI 撰寫 | 同上 |
 | `week5_trace_guard.py`、`workspace/notes.txt`、`README.md` 的 Week 5 段落 | AI 撰寫；程式以 `week4_multi_tools.py` 為底，可用 `diff week4_multi_tools.py week5_trace_guard.py` 查看差異 | 加入 `week5_trace_guard.py` 的 commit |
 | `trace.jsonl` | 程式實際執行產生，未修改 | 同上 |
+| `harness.py`、`test_harness.py`、`workspace/sites.txt`、`README.md` 的 Week 6 段落 | AI 撰寫；`harness.py` 以 `week5_trace_guard.py` 為底，可用 `diff week5_trace_guard.py harness.py` 查看差異 | 加入 `harness.py` 的 commit |
+| `week5_trace_guard.py` 的修正 | AI 修正：路徑含空字元、模型回應格式異常、無法編碼的字元、極短的金鑰，都不再讓程式中斷或破壞 trace | 同上 |
+| `demo_trace.jsonl` | 程式實際執行產生，未修改 | 同上 |
 | `week2_tool_use_log.md`、`week3_log.md`、`week4_log.md` | 程式實際執行產生；`week3_log.md` 的重跑說明由 AI 補充 | `f373d5c` |
 
 <details>
@@ -337,6 +342,12 @@
 | 12/24 | Week 5 直接呼叫 `check`／`execute` 共 9 種情況 | `../`、絕對路徑、指向外部的符號連結、`file://` 均為 `permission_denied`；其餘錯誤類型正確 | 本機測試，未進 repo |
 | 12/24 | Week 5 以 Ollama 實際執行 4 次 | 正常、越權、dry-run 符合預期；第 4 次原本要測 `MAX_STEPS=1`，但模型把工具呼叫寫成普通文字，沒有測到 | `trace.jsonl` |
 | 12/24 | Week 5 以替身模型測 `max_steps`；另測連線失敗、未設定金鑰 | 分別以 `max_steps`、`model_error` 停止；未設定金鑰時顯示提示並結束 | 本機測試，未進 repo |
+| 12/24 | 從 GitHub 重新下載 Week 5 再檢查一次 | 發現路徑含空字元時護欄會拋出例外、程式中斷；修正後回傳 `permission_denied`，其餘檢查通過 | 測試已納入 `test_harness.py` |
+| 12/24 | Week 6 以替身模型執行 10 個測試 | 全部通過：回填、路徑護欄、錯誤類型、dry-run、步數上限、模型錯誤與中斷、金鑰遮蔽、異常回應、無法編碼的字元 | `python -m unittest test_harness -v` |
+| 12/24 | Week 6 以 Ollama 執行端到端示範，第一版系統提示（3 次） | 3 次都沒有檢查完所有網址就回答 | 本機測試，未進 repo |
+| 12/24 | Week 6 修改系統提示後再執行 5 次 | 5 次都檢查完三個網址，狀態碼正確 | 第 1 次的紀錄為 `demo_trace.jsonl` |
+| 12/24 | Week 6 以 Ollama 測試越權、dry-run、`AGENT_MAX_STEPS=1` | 分別被拒絕並說明原因、只列出預計動作、以 `max_steps` 停止 | 本機測試，未進 repo |
+| 12/24 | 以本機假的模型伺服器，對 Week 5、Week 6 各測 24 種回應（401、500、非 JSON、缺欄位、逾時等） | 第一次 48 項中有 21 項失敗，多為程式中斷、沒有寫下 `stop`；修正後 48 項全部通過 | 本機測試，未進 repo；主要案例已納入 `test_harness.py` |
 
 ### 執行紀錄中的觀察
 
@@ -344,6 +355,7 @@
 - **Week 3**：5 次執行中有 4 次，模型在同一輪一次要求兩個 `http_get`（`messages 1 -> 4`），對應講義「一次回兩筆 tool_calls 會是 1 -> 4」的說明。這也說明迴圈的停止條件必須是「沒有 `tool_calls`」，不能預設固定幾步。
 - **Week 4**：失敗組的下一輪回應寫出「`notes.txt` 文件不存在」，證明 `file_not_found` 的回填確實傳到了模型；成功組讀到檔案後就直接收尾，沒有多呼叫工具。
 - **Week 5**：越權那次執行的下一輪回應提到路徑超出工作空間，證明拒絕原因傳到了模型；第 4 次執行則可以從 trace 看出，失敗來源是模型輸出，不是工具或網路。
+- **Week 6**：第一版示範的停止原因是 `no_tool_calls`，但任務沒有做完。這說明停止條件只代表「模型不再要求工具」，不代表任務完成。
 
 ## 4. 接受或修改的理由
 
@@ -352,6 +364,7 @@
 - **`week4_make_log.py`**：老師要求成功與失敗寫成一個檔案；這支程式依講義第 5、7、8 節的方法產生 log，任何人都能用同一個指令重現。
 - **改用本機 Ollama 模型**：NVIDIA 帳戶尚待驗證，經老師同意採用替代方案；課程程式不修改，只在執行期間替換網址與模型，並在每份 log 標明實際使用的模型。
 - **Week 5 的設計（以下為 AI 提出的理由）**：把 `dispatch` 拆成 `check` 與 `execute`，讓 dry-run 與正式執行共用同一套檢查；檔案限制在獨立的 `workspace/`，避免讀到 repo 裡的其他檔案；失敗的第 4 次執行保留在 trace，不刪除。我看過執行結果後同意採用。
+- **Week 6 的設計（以下為 AI 提出的理由）**：示範任務要先讀檔案才知道有哪些網址，所以一定要跑多步；trace 記錄每一步新增的訊息，才能還原當時送出的 Request；加入 `--show`，讓沒看過程式的人也能讀懂 trace。
 - **修改紀錄**：目前沒有自行修改 AI 產出的程式。我正從 Week 1 開始逐週理解這些程式，並準備講義的自我檢查問題；之後的修改會補記在本檔。
 
 ## Week 1
