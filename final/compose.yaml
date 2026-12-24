@@ -1,0 +1,21 @@
+# 在 repo 根目錄執行：
+#   export APP_SECRET=$(openssl rand -hex 32)
+#   docker compose -f final/compose.yaml up --build
+services:
+  agent:
+    build:
+      context: ..
+      dockerfile: final/Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"   # 只開放給這台電腦
+    environment:
+      APP_SECRET: ${APP_SECRET:?請先設定 APP_SECRET}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-ollama-local}
+      # 容器裡的 localhost 是容器自己；要用這個名稱才連得到電腦上的 Ollama
+      AGENT_API_URL: ${AGENT_API_URL:-http://host.docker.internal:11434/v1/chat/completions}
+      AGENT_MODEL: ${AGENT_MODEL:-qwen2.5:7b}
+      AGENT_TEMPERATURE: ${AGENT_TEMPERATURE:-0.2}
+    volumes:
+      - data:/data
+volumes:
+  data:

@@ -1,0 +1,11 @@
+# 預設全部排除，只放進需要的檔案，避免把資料庫、金鑰或 .venv 包進映像
+*
+!harness.py
+!workspace
+!final
+final/.venv
+final/app.db*
+final/.env*
+final/test_api.py
+**/__pycache__
+**/.DS_Store
