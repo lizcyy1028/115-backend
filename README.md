@@ -15,6 +15,9 @@
 - `week4_make_log.py`：產生 Week 4 成功／失敗 log 的程式；會自行啟動本機測試目標，不修改 `week4_multi_tools.py`。
 - `week4_log.md`：Week 4 成功／失敗 log。
 - `week3_log.md`：Week 3 多步執行 log。
+- `week5_trace_guard.py`：Week 5 執行紀錄與邊界。以 Week 4 為底，加上 trace 檔、環境變數設定、路徑護欄與 `--dry-run`。
+- `trace.jsonl`：Week 5 的 trace 範例，共四次執行。
+- `workspace/`：Week 5 的 `read_file` 唯一可以讀取的資料夾。
 - `run_with_ollama.py`：以本機 Ollama 模型執行 Week 2、Week 3 並寫出 log（見下方「改用本機模型」）。
 - `requirements.txt`：執行需要的 Python 套件。
 - `.gitignore`：排除金鑰設定、虛擬環境及 Python 暫存檔。
@@ -142,3 +145,72 @@ python week4_multi_tools.py
 1. **工具層七種情況**（講義第 5 節）：在本機以 HTTP 伺服器與不回應的連線直接呼叫 `dispatch`，`ok` 與 `error.type` 均與講義相符。
 2. **迴圈中的失敗回填**（講義第 7 節）：以替身模型驗證 `read_file` 失敗後結果寫入 `messages`，下一輪改用 `http_get` 成功。
 3. **真實模型實際執行**（講義第 8 節）：以本機 Ollama 模型 `qwen2.5:7b` 執行（`python week4_make_log.py --ollama`）。失敗組（`notes.txt` 不存在）得到 `ok False`、`file_not_found`，下一輪回應提到檔案不存在並改用 `http_get`；成功組（`notes.txt` 存在）`read_file` 直接成功。取得 NVIDIA API Key 後，可改用 `python week4_make_log.py --real` 以講義指定模型重跑。
+
+## Week 5：執行紀錄與邊界
+
+`week5_trace_guard.py` 把 Week 4 的 `dispatch` 拆成 `check`（檢查能不能做）與 `execute`（真的去做）。`--dry-run` 只做到 `check`。
+
+```zsh
+python week5_trace_guard.py "先讀 notes.txt，再抓 https://example.com，說明內容。"
+python week5_trace_guard.py --dry-run "先讀 notes.txt，再抓 https://example.com，說明內容。"
+```
+
+### 設定
+
+| 環境變數 | 預設值 | 用途 |
+|---|---|---|
+| `NVIDIA_API_KEY` | 無，必填 | API 金鑰；使用 Ollama 時填任意文字即可 |
+| `AGENT_API_URL` | NVIDIA 的 Chat Completions 網址 | 模型 API 位置 |
+| `AGENT_MODEL` | `minimaxai/minimax-m3.1-flash` | 模型名稱 |
+| `AGENT_MAX_STEPS` | `6` | 最多執行幾輪 |
+| `AGENT_MODEL_TIMEOUT` | `60` | 等待模型的秒數 |
+| `AGENT_TOOL_TIMEOUT` | `10` | `http_get` 等待的秒數 |
+| `AGENT_WORKSPACE` | `workspace` | `read_file` 可讀取的資料夾 |
+| `AGENT_TRACE_PATH` | `trace.jsonl` | trace 檔位置；每次執行都接在檔案尾端 |
+
+改用本機 Ollama：
+
+```zsh
+export NVIDIA_API_KEY=ollama-local
+export AGENT_API_URL=http://localhost:11434/v1/chat/completions
+export AGENT_MODEL=qwen2.5:7b
+```
+
+### 護欄
+
+- **檔案**：`read_file` 先把路徑展開成真正的位置，不在 `workspace/` 內就回傳 `permission_denied` 與原因。`../`、絕對路徑、指向外部的符號連結都會被拒絕。
+- **網址**：`http_get` 只接受 `http://` 與 `https://`。
+- **次數與時間**：由 `AGENT_MAX_STEPS` 與兩個 timeout 限制。
+- **金鑰**：寫入 trace 前，內容中的 API key 會換成 `***`；Authorization Header 不記錄。
+
+### 如何讀 trace
+
+每行是一筆 JSON，同一次執行的 `run_id` 相同，`step` 是第幾輪。
+
+| `event` | 內容 |
+|---|---|
+| `run_start` | 任務、是否為 dry-run、步數上限 |
+| `model_request` | 網址、模型、送出的訊息數量 |
+| `model_response` | status、耗時、`finish_reason`、模型要求的工具、回覆文字 |
+| `model_error` | status 與錯誤原因 |
+| `tool_result` | 工具的輸入與輸出，包含被拒絕的原因 |
+| `dry_run` | 預計執行（`would_execute`）或會被拒絕（`would_reject`） |
+| `stop` | 停止原因：`no_tool_calls`、`max_steps`、`dry_run`、`model_error` |
+
+### Week 5 驗證狀態
+
+`trace.jsonl` 由本機 Ollama 模型 `qwen2.5:7b` 實際執行產生：
+
+1. 正常任務：`read_file` 與 `http_get` 都成功。
+2. 越權：讀取 `../README.md` 被拒絕，模型在下一輪說明無法讀取。
+3. dry-run：列出預計動作後停止，沒有執行工具。
+4. 模型輸出異常：模型把工具呼叫寫成普通文字，回應中沒有 `tool_calls`，程式因此以 `no_tool_calls` 停止，任務沒有完成。原因可由 trace 的 `content` 看出。
+
+`max_steps` 以替身模型驗證，不是真實模型的結果。
+
+### 已知限制
+
+- `http_get` 不限制網站，內部網址也能抓取。
+- dry-run 只顯示第一輪的動作，因為沒有真實結果可以回填。
+- 模型把工具呼叫寫成普通文字時，程式會當成最終回答，不會重試。
+- trace 只遮蔽 API key；任務、檔案內容與網頁摘要會原樣記錄，不要放入個人資料。

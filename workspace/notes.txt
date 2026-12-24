@@ -1,0 +1,1 @@
+Week 5 測試筆記：這個檔案在 workspace 裡，read_file 可以讀。

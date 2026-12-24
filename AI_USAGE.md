@@ -7,8 +7,9 @@
 - **工具**：
   - Week 1（2026-11-13 至 11-20）：Codex、Gemini、Claude（見文末「Week 1」）。
   - Week 2 到 Week 4（2026-11-27 至 12-11）：Claude Code（Anthropic 的 AI 程式助理，模型 Claude Opus 5.5），在本機終端機中操作本 repo。
-- **範圍**：Week 1 到 Week 4 的程式、log 與 README 都有 AI 協助。每一項 AI 產出都能對應到 commit、測試與 log（見第 2、3 節與「Week 1」）。
-- **程式以講義為準**：Week 3、Week 4 的程式採用講義原文，已逐字比對確認；Week 2 的擴寫附上完整 diff。
+  - Week 5（2026-12-24）：Claude Code，模型 Claude Opus 5.6。
+- **範圍**：Week 1 到 Week 5 的程式、log 與 README 都有 AI 協助。每一項 AI 產出都能對應到 commit、測試與 log（見第 2、3 節與「Week 1」）。
+- **程式以講義為準**：Week 3、Week 4 的程式採用講義原文，已逐字比對確認；Week 2 的擴寫附上完整 diff。Week 5 講義只有大綱、沒有範例程式，所以由 AI 以 Week 4 程式為底撰寫。
 - **秘密不交給 AI**：NVIDIA API Key、密碼與個人資料都沒有提供給 AI，也沒有進入 repo 或 log。
 - **主動揭露**：AI 一開始在 Week 2 的 commit 訊息加了共同作者標記，我當時要求移除，並以強制推送覆蓋。之後了解課程規定，改為用本檔案集中、完整地揭露 AI 的使用方式。
 
@@ -38,6 +39,8 @@
 | 12/11 | 詢問沒有 NVIDIA key 的替代方案；老師同意後，改用本機 Ollama 模型產生 Week 2 到 Week 4 的 log |
 | 12/11 | 詢問期末專題可以在六週骨架上擴充哪些功能 |
 | 12/11 | 依課程規定整理本 AI 使用紀錄 |
+| 12/24 | 閱讀 Week 5 講義並整理驗收要求 |
+| 12/24 | 撰寫 Week 5 並實際執行給我看；看過結果後，同意補文件並推上 GitHub |
 
 ## 2. 模型提出的 diff
 
@@ -51,6 +54,8 @@
 | `week4_make_log.py` | AI 撰寫：啟動本機測試目標，依講義第 5、7、8 節產生 `week4_log.md` | `f94a1d6`、`f373d5c` |
 | `run_with_ollama.py` | AI 撰寫：執行期間把 Week 2、3 的 `API_URL`、`MODEL` 換成本機 Ollama，不修改課程程式 | `f373d5c` |
 | `README.md` 的 Week 2 到 Week 4 段落、`.gitignore` 一行 | AI 撰寫 | 同上 |
+| `week5_trace_guard.py`、`workspace/notes.txt`、`README.md` 的 Week 5 段落 | AI 撰寫；程式以 `week4_multi_tools.py` 為底，可用 `diff week4_multi_tools.py week5_trace_guard.py` 查看差異 | 加入 `week5_trace_guard.py` 的 commit |
+| `trace.jsonl` | 程式實際執行產生，未修改 | 同上 |
 | `week2_tool_use_log.md`、`week3_log.md`、`week4_log.md` | 程式實際執行產生；`week3_log.md` 的重跑說明由 AI 補充 | `f373d5c` |
 
 <details>
@@ -329,12 +334,16 @@
 | 12/11 | Week 2 以 Ollama 實際執行 | 兩次呼叫完成，四步驟齊全 | `week2_tool_use_log.md` |
 | 12/11 | Week 3 以 Ollama 實際執行（共 5 次） | 前 4 次只有 1 行 `tool_call`；第 5 次有 2 行 `tool_call`、1 行 `final` | `week3_log.md` |
 | 12/11 | Week 4 以 Ollama 實際執行：失敗組、成功組 | 失敗組 `file_not_found`，下一輪回應提到檔案不存在；成功組 `ok True` | `week4_log.md` 第 3 節 |
+| 12/24 | Week 5 直接呼叫 `check`／`execute` 共 9 種情況 | `../`、絕對路徑、指向外部的符號連結、`file://` 均為 `permission_denied`；其餘錯誤類型正確 | 本機測試，未進 repo |
+| 12/24 | Week 5 以 Ollama 實際執行 4 次 | 正常、越權、dry-run 符合預期；第 4 次原本要測 `MAX_STEPS=1`，但模型把工具呼叫寫成普通文字，沒有測到 | `trace.jsonl` |
+| 12/24 | Week 5 以替身模型測 `max_steps`；另測連線失敗、未設定金鑰 | 分別以 `max_steps`、`model_error` 停止；未設定金鑰時顯示提示並結束 | 本機測試，未進 repo |
 
 ### 執行紀錄中的觀察
 
 - **Week 2**：第二次呼叫不帶 `tools`，模型只能根據回填的 `status_code` 與 `body_summary` 作答，回覆內容確實是在描述抓到的 HTML。
 - **Week 3**：5 次執行中有 4 次，模型在同一輪一次要求兩個 `http_get`（`messages 1 -> 4`），對應講義「一次回兩筆 tool_calls 會是 1 -> 4」的說明。這也說明迴圈的停止條件必須是「沒有 `tool_calls`」，不能預設固定幾步。
 - **Week 4**：失敗組的下一輪回應寫出「`notes.txt` 文件不存在」，證明 `file_not_found` 的回填確實傳到了模型；成功組讀到檔案後就直接收尾，沒有多呼叫工具。
+- **Week 5**：越權那次執行的下一輪回應提到路徑超出工作空間，證明拒絕原因傳到了模型；第 4 次執行則可以從 trace 看出，失敗來源是模型輸出，不是工具或網路。
 
 ## 4. 接受或修改的理由
 
@@ -342,6 +351,7 @@
 - **Week 2 的擴寫**：我接受 AI 加入的金鑰檢查與自動紀錄，原因是它能直接產生講義要求的四步驟對話紀錄，而且沒有設定金鑰時不會送出請求，紀錄裡也不會寫入 Authorization。
 - **`week4_make_log.py`**：老師要求成功與失敗寫成一個檔案；這支程式依講義第 5、7、8 節的方法產生 log，任何人都能用同一個指令重現。
 - **改用本機 Ollama 模型**：NVIDIA 帳戶尚待驗證，經老師同意採用替代方案；課程程式不修改，只在執行期間替換網址與模型，並在每份 log 標明實際使用的模型。
+- **Week 5 的設計（以下為 AI 提出的理由）**：把 `dispatch` 拆成 `check` 與 `execute`，讓 dry-run 與正式執行共用同一套檢查；檔案限制在獨立的 `workspace/`，避免讀到 repo 裡的其他檔案；失敗的第 4 次執行保留在 trace，不刪除。我看過執行結果後同意採用。
 - **修改紀錄**：目前沒有自行修改 AI 產出的程式。我正從 Week 1 開始逐週理解這些程式，並準備講義的自我檢查問題；之後的修改會補記在本檔。
 
 ## Week 1
