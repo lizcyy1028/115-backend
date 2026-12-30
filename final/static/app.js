@@ -9,6 +9,7 @@ const REASONS = {
   dry_run: "已列出預計動作，沒有執行工具",
   max_steps: "到達步數上限，任務沒有完成",
   model_error: "呼叫模型失敗",
+  timeout: "等待模型逾時",
   server_restarted: "伺服器在執行途中重新啟動",
   crashed: "程式發生錯誤，請用請求編號查 log",
 };
