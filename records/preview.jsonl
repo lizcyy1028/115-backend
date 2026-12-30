@@ -1,0 +1,5 @@
+{"time": "2026-12-31T02:20:08.976+08:00", "run_id": "20261231-022008-976159", "step": 0, "event": "run_start", "dry_run": true, "model": "qwen2.5:7b", "max_steps": 6, "max_same_calls": 2, "task_chars": 50}
+{"time": "2026-12-31T02:20:08.976+08:00", "run_id": "20261231-022008-976159", "step": 1, "event": "model_request", "method": "POST", "url": "http://localhost:11434/v1/chat/completions", "message_count": 2, "new_roles": ["system", "user"]}
+{"time": "2026-12-31T02:20:16.720+08:00", "run_id": "20261231-022008-976159", "step": 1, "event": "model_response", "status": 200, "seconds": 7.74, "finish_reason": "tool_calls", "tool_calls": [{"id": "call_wm5p5nlg", "name": "read_file", "input": {"path": "notes.txt"}}], "content_chars": 0}
+{"time": "2026-12-31T02:20:16.720+08:00", "run_id": "20261231-022008-976159", "step": 1, "event": "dry_run", "tool": "read_file", "input": {"path": "notes.txt"}, "plan": "would_execute"}
+{"time": "2026-12-31T02:20:16.720+08:00", "run_id": "20261231-022008-976159", "step": 1, "event": "stop", "reason": "dry_run"}
