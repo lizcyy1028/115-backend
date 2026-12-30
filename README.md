@@ -18,6 +18,18 @@ source .venv/bin/activate
 python3 -m pip install -r requirements.txt
 ```
 
+### 不需要模型的快速檢查
+
+還沒準備模型時，可以先用這三個指令檢查成果，不需要金鑰，約 1 分鐘：
+
+```zsh
+python3 harness.py --show demo.jsonl
+python3 compare_repeat.py
+python3 -m unittest test_harness
+```
+
+依序會看到：真實模型執行示範任務的紀錄（讀檔失敗後改抓網頁）、自己的設計在不同上限下的比較，以及 18 個測試的結果。
+
 ### 2. 準備模型
 
 NVIDIA 帳戶尚待驗證，經老師同意，本 repo 用本機的 [Ollama](https://ollama.com) 執行模型。安裝 Ollama 後，在**另一個終端機視窗**啟動服務，並讓它保持開著（如果顯示 port 已被使用，代表服務已經在執行）：
@@ -232,7 +244,7 @@ flowchart TD
 
 ## AI 協作
 
-程式與文件由 AI（Claude Code）協助撰寫，並由另一個 AI（Codex）依作業要求審查。自己的設計由我從三個方向中選定，上限也由我決定。協助的範圍、實際執行的測試、審查找到的問題與採用的理由，完整寫在 [`AI_USAGE.md`](AI_USAGE.md)。
+我負責選定自己的設計與上限、決定專題的形式、提供作業要求與老師的指示，並要求檢查和測試後才繳交。程式與文件由 AI（Claude Code）依這些要求協助撰寫，再由另一個 AI（Codex）審查。我的決定與參與、AI 協助的範圍、實際執行的測試、審查找到的問題與採用的理由，完整寫在 [`AI_USAGE.md`](AI_USAGE.md)。
 
 ## 檔案
 
